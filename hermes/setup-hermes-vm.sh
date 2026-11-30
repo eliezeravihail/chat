@@ -148,6 +148,10 @@ fallback_providers:
     model: google/gemma-4-31b-it:free
   - provider: openrouter
     model: nvidia/nemotron-3-ultra-550b-a55b:free
+# WhatsApp can take more than the default 30s to connect (slow line, many
+# restarts); a too-short timeout kills the bridge mid-connect, retry after retry.
+gateway:
+  platform_connect_timeout: 120
 platform_toolsets:
   whatsapp: []
   cli: []

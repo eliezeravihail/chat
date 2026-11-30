@@ -15,6 +15,7 @@
 | `hermes/setup-hermes-vm.sh` | הקמה ל-VM חדש (x86/ARM): Hermes, הצפנת `~/.hermes`, תמלול קולי, whitelist, שירות |
 | `hermes/repair-whatsapp.sh` | חיבור/חיבור-מחדש של וואטסאפ בסדר הנכון (פקודה אחת) |
 | `hermes/patch-hermes.sh` | תיקונים מקומיים ל-Hermes 0.19 (גשר וואטסאפ, תמלול כל הקלטה, הסרת טיוטת המחשבה). להריץ שוב אחרי כל עדכון גרסה |
+| `hermes/trust-filter-ca.sh` | מאחורי אינטרנט מסונן (רימון/נטספארק): אמון בתעודת הסינון כדי שתמלול הקוליות יעבוד. לא עושה כלום ברשת נקייה |
 | `hermes/restore-backup.sh` | שחזור גיבוי מוצפן על מכונה חדשה |
 | `hermes/ensure-private-config.py` | אכיפת פרטיות בין משתמשים + ברירות מחדל לתמלול, בכל deploy |
 | `.github/workflows/deploy-gcp.yml` | פריסה אוטומטית — push ל-`main` → עדכון SOUL + restart (כל VM עם SSH) |

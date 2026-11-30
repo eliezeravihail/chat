@@ -207,6 +207,9 @@ hermes postinstall || true
 # Local fixes the pip wheel needs (deps, WhatsApp bridge, audio + think-tag
 # patches). Re-run it after every hermes-agent upgrade.
 bash "$(dirname "$0")/patch-hermes.sh"
+# Behind a filtered line (Rimon/Netspark) trust the filter root so voice-note
+# transcription can reach Groq. Does nothing on a clean line.
+bash "$(dirname "$0")/trust-filter-ca.sh" || true
 # The gateway runs as a systemd *user* service (what the CI restarts). Install the
 # unit now (it is NOT started here — start it after the QR pairing) and enable
 # linger so it keeps running after you log out and comes back after a reboot.

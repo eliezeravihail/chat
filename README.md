@@ -1,7 +1,7 @@
 # chat — אהרון, בוט WhatsApp בעברית (Hermes)
 
 בוט WhatsApp פרטי שמריץ סוכן [Hermes](https://github.com/nousresearch/hermes-agent)
-של Nous Research על VM חינמי, מול מודלי OpenRouter (ברירת מחדל **HY3** עם נפילה
+של Nous Research על VM חינמי, מול מודלי OpenRouter (ברירת מחדל **HY4-flash** עם נפילה
 אוטומטית למודלים חינמיים). האישיות: **אהרון** — נוכחות תומכת ומקצועית בעברית
 (מוגדרת ב-`SOUL.md`). **בלי מגבלת הודעות, בלי Twilio, בלי פייסבוק.** הגישה
 מוגבלת למספרים מורשים בלבד, והזיכרון מוצפן במנוחה.
@@ -14,6 +14,7 @@
 | `HERMES.md` | **המדריך המלא**: הקמה, חיבור WhatsApp, הצפנה, כלים, whitelist, כוונון ו-CI |
 | `hermes/setup-hermes-vm.sh` | הקמה ל-VM חדש (x86/ARM): Hermes, הצפנת `~/.hermes`, תמלול קולי, whitelist, שירות |
 | `hermes/repair-whatsapp.sh` | חיבור/חיבור-מחדש של וואטסאפ בסדר הנכון (פקודה אחת) |
+| `hermes/patch-hermes.sh` | תיקונים מקומיים ל-Hermes 0.19 (גשר וואטסאפ, תמלול כל הקלטה, הסרת טיוטת המחשבה). להריץ שוב אחרי כל עדכון גרסה |
 | `hermes/restore-backup.sh` | שחזור גיבוי מוצפן על מכונה חדשה |
 | `hermes/ensure-private-config.py` | אכיפת פרטיות בין משתמשים + ברירות מחדל לתמלול, בכל deploy |
 | `.github/workflows/deploy-gcp.yml` | פריסה אוטומטית — push ל-`main` → עדכון SOUL + restart (כל VM עם SSH) |
@@ -26,7 +27,7 @@
 
 1. VM חינמי (Oracle Cloud Always Free; גוגל מחייבת על הכתובת) + מספר WhatsApp
    ייעודי על טלפון ישן (חיבור "מכשיר מקושר" — לכן מספר ייעודי, לא האישי).
-2. `hermes/setup-hermes-vm.sh`: ‏Hermes, ‏OpenRouter + HY3, תמלול הודעות קוליות
+2. `hermes/setup-hermes-vm.sh`: ‏Hermes, ‏OpenRouter + HY4-flash, תמלול הודעות קוליות
    (Groq), האישיות (`SOUL.md`), ה-whitelist והצפנת הזיכרון.
 3. `hermes/repair-whatsapp.sh`: סריקת QR והפעלת השירות, ואז 5 דקות לא נוגעים.
    עריכת האישיות/הסגנון = עריכת `SOUL.md`.

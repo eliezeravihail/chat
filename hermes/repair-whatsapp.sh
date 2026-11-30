@@ -81,8 +81,9 @@ else
     echo "pairing did not complete — nothing started. Run again when ready." >&2
     exit 1
   }
-  if [ ! -f "$S1/creds.json" ]; then
-    echo "no creds.json after pairing — not starting the gateway." >&2
+  # Hermes versions differ on where the wizard writes the session; accept both.
+  if [ ! -f "$S1/creds.json" ] && [ ! -f "$S2/creds.json" ]; then
+    echo "no creds.json after pairing (looked in $S1 and $S2) — not starting the gateway." >&2
     exit 1
   fi
 fi
@@ -90,7 +91,7 @@ fi
 echo "==> 4/4 starting the gateway service (single process, right away)"
 sudo loginctl enable-linger "$(whoami)" 2>/dev/null || true
 if ! systemctl --user cat hermes-gateway >/dev/null 2>&1; then
-  hermes gateway install >/dev/null 2>&1 || true
+  hermes gateway install --no-start-now --start-on-login </dev/null >/dev/null 2>&1 || true
 fi
 systemctl --user start hermes-gateway 2>/dev/null \
   || sudo systemctl start hermes-gateway 2>/dev/null \

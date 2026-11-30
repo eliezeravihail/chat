@@ -3,7 +3,7 @@
 # One-shot Hermes Agent bootstrap for a fresh Ubuntu 24.04 VM — x86 or ARM
 # (Oracle Cloud Always Free Ampere A1, or GCP e2-micro). Sets up EVERYTHING
 # except the WhatsApp QR scan:
-#   swap (small machines only), deps, hermes-agent install, OpenRouter + HY3 +
+#   swap (small machines only), deps, hermes-agent install, OpenRouter + HY4-flash +
 #   free fallbacks, Groq voice-note transcription, encrypted ~/.hermes,
 #   Hebrew persona (SOUL.md), WhatsApp whitelist, gateway user service.
 #
@@ -31,7 +31,7 @@ fi
 if [ -z "${ALLOWED_NUMBERS:-}" ]; then
   read -rp "Allowed WhatsApp numbers, digits only, comma-separated (e.g. PHONE_REDACTED,97250...): " ALLOWED_NUMBERS
 fi
-PRIMARY_MODEL="${PRIMARY_MODEL:-openrouter/tencent/hy3}"
+PRIMARY_MODEL="${PRIMARY_MODEL:-tencent/hy4-flash}"
 GROQ_KEY="${GROQ_KEY:-}"
 
 # Hermes needs Python >= 3.11 (Ubuntu 24.04 ships 3.12; 22.04 ships 3.10 — too old).
@@ -58,7 +58,11 @@ echo "==> 2/7 system packages"
 sudo apt-get update -qq
 # psmisc (fuser) + lsof: the CI frees port 3000 by port, never by name.
 # ffmpeg: Hermes trims silence from voice notes before uploading them for STT.
-sudo apt-get install -y -qq python3-venv python3-pip curl gocryptfs fuse3 psmisc lsof ffmpeg >/dev/null
+sudo apt-get install -y -qq python3-venv python3-pip curl git gocryptfs fuse3 psmisc lsof ffmpeg >/dev/null
+# Prefer IPv4. On networks with a filtering proxy (e.g. Netspark) IPv6 to
+# api.groq.com is intercepted/broken and voice-note transcription fails with
+# "code 000"; IPv4 works. Harmless elsewhere.
+grep -q '^precedence ::ffff:0:0/96' /etc/gai.conf 2>/dev/null   || echo 'precedence ::ffff:0:0/96  100' | sudo tee -a /etc/gai.conf >/dev/null
 
 echo "==> 3/7 hermes-agent (venv at ~/hermes-env)"
 if [ ! -d "$HOME/hermes-env" ]; then
@@ -120,7 +124,9 @@ mkdir -p "$HH"   # now the decrypted (mounted) view
 # data could surface in another's chat. The denylist forces them off for good.
 # `browser`/`spotify`/`web` are heavy/irrelevant and kept off too.
 cat > "$HH/config.yaml" <<EOF
-model: ${PRIMARY_MODEL}
+model:
+  default: ${PRIMARY_MODEL}
+  provider: openrouter
 # Per-user memory isolation. Each WhatsApp DM is keyed by phone number and each
 # group message by participant, so one person's conversation/memory never bleeds
 # into another's. 'true' is Hermes' default; we pin it so a hand-edit can't turn
@@ -135,9 +141,11 @@ agent:
   disabled_toolsets: [session_search, memory, browser, spotify, web]
 fallback_providers:
   - provider: openrouter
-    model: meta-llama/llama-3.3-70b-instruct:free
+    model: tencent/hy3
   - provider: openrouter
-    model: qwen/qwen3-next-80b-a3b-instruct:free
+    model: google/gemma-4-31b-it:free
+  - provider: openrouter
+    model: nvidia/nemotron-3-ultra-550b-a55b:free
 platform_toolsets:
   whatsapp: []
   cli: []
@@ -196,12 +204,17 @@ fi
 
 echo "==> 6/7 non-Python deps (node for the WhatsApp bridge, etc.) + gateway service"
 hermes postinstall || true
+# Local fixes the pip wheel needs (deps, WhatsApp bridge, audio + think-tag
+# patches). Re-run it after every hermes-agent upgrade.
+bash "$(dirname "$0")/patch-hermes.sh"
 # The gateway runs as a systemd *user* service (what the CI restarts). Install the
 # unit now (it is NOT started here — start it after the QR pairing) and enable
 # linger so it keeps running after you log out and comes back after a reboot.
 sudo loginctl enable-linger "$(whoami)" 2>/dev/null || true
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-systemctl --user cat hermes-gateway >/dev/null 2>&1 || hermes gateway install >/dev/null 2>&1 || true
+# --no-start-now / --start-on-login answer the prompts up front; without them the
+# install waits on a hidden question forever (stdout is silenced here).
+systemctl --user cat hermes-gateway >/dev/null 2>&1   || hermes gateway install --no-start-now --start-on-login </dev/null >/dev/null 2>&1 || true
 
 echo "==> 7/7 verify"
 hermes fallback list || true

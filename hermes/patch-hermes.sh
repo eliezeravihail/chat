@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# =====================================================================
+# Local fixes on top of the pip-installed hermes-agent (0.19.0) that the
+# bot needs to work. Idempotent: safe to re-run, and MUST be re-run after
+# every `pip install --upgrade hermes-agent` (an upgrade overwrites them).
+# setup-hermes-vm.sh calls it; restart the gateway afterwards:
+#   bash ~/chat/hermes/patch-hermes.sh && systemctl --user restart hermes-gateway
+#
+#   1. WhatsApp messaging deps missing from the wheel (aiohttp & co). Without
+#      them the gateway can't hold the session after the QR scan and WhatsApp
+#      drops the linked device a few minutes later.
+#   2. scripts/whatsapp-bridge is missing from the wheel ("Bridge script not
+#      found"). Copied from the matching source tag + `npm ci`.
+#   3. Audio clips that WhatsApp sends without the voice-note (ptt) flag were
+#      typed AUDIO and never transcribed; the model then looped "let me check
+#      the audio file…". Patched so every audio clip is transcribed.
+#   4. HY4-flash sometimes ends its reasoning with an orphan "</think:abc123>"
+#      (no opening tag, hash suffix) that Hermes doesn't recognise, so the
+#      draft + the answer were both sent to WhatsApp. Patched to drop
+#      everything before such a tag.
+# =====================================================================
+set -euo pipefail
+VENV="${VENV:-$HOME/hermes-env}"
+PY="$VENV/bin/python"
+SP="$("$PY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+BRIDGE_TAG="${HERMES_BRIDGE_TAG:-v2026.7.20}"   # source tag matching hermes-agent 0.19.0
+
+echo "==> patch 1/4 messaging deps"
+"$VENV/bin/pip" install -q "aiohttp==3.14.1" "brotlicffi==1.2.0.1" "qrcode==7.4.2"
+
+echo "==> patch 2/4 WhatsApp bridge"
+BR="$SP/scripts/whatsapp-bridge"
+if [ ! -f "$BR/bridge.js" ]; then
+  SRC="$HOME/src/hermes-agent"
+  if [ ! -d "$SRC/scripts/whatsapp-bridge" ]; then
+    rm -rf "$SRC"; mkdir -p "$(dirname "$SRC")"
+    git clone -q --depth 1 --branch "$BRIDGE_TAG" --filter=blob:none --sparse \
+      https://github.com/NousResearch/hermes-agent.git "$SRC"
+    git -C "$SRC" sparse-checkout set scripts/whatsapp-bridge
+  fi
+  mkdir -p "$SP/scripts"
+  cp -r "$SRC/scripts/whatsapp-bridge" "$SP/scripts/"
+fi
+if [ ! -d "$BR/node_modules" ]; then
+  NODE_BIN="$HOME/.hermes/node/bin"
+  [ -x "$NODE_BIN/npm" ] && export PATH="$NODE_BIN:$PATH"
+  (cd "$BR" && npm ci --omit=dev --silent)
+fi
+
+echo "==> patch 3/4 + 4/4 audio transcription, orphan think tag"
+"$PY" - "$SP" <<'PYEOF'
+import pathlib, sys
+sp = pathlib.Path(sys.argv[1])
+
+def patch(rel, old, new, tag):
+    p = sp / rel
+    s = p.read_text()
+    if tag in s:
+        print(f"    {rel}: already patched")
+        return
+    if old not in s:
+        sys.exit(f"    {rel}: anchor not found — Hermes changed, re-check this patch by hand")
+    orig = p.with_name(p.name + ".orig")
+    if not orig.exists():
+        orig.write_text(s)
+    p.write_text(s.replace(old, new, 1))
+    print(f"    {rel}: patched")
+
+patch(
+    "plugins/platforms/whatsapp/adapter.py",
+    '                elif "audio" in media_type:\n'
+    '                    msg_type = MessageType.AUDIO\n',
+    '                elif "audio" in media_type:\n'
+    '                    # Aharon: transcribe every audio clip, not only ptt voice notes\n'
+    '                    msg_type = MessageType.VOICE\n',
+    "Aharon: transcribe every audio clip",
+)
+
+ANCHOR = "    # 1. Closed tag pairs — case-insensitive"
+patch(
+    "agent/agent_runtime_helpers.py",
+    ANCHOR,
+    '    # Aharon: orphan close tag with a suffix (HY4-flash emits "</think:abc123>"\n'
+    '    # with no opening tag) — everything before the last such tag is reasoning.\n'
+    "    _m = list(re.finditer(r'</(?:think|thinking|reasoning|thought)[^>]*>', content, flags=re.IGNORECASE))\n"
+    "    if _m and not re.search(r'<(?:think|thinking|reasoning|thought)[^>/]*>', content[:_m[-1].start()], flags=re.IGNORECASE):\n"
+    "        content = content[_m[-1].end():].lstrip()\n"
+    + ANCHOR,
+    "Aharon: orphan close tag",
+)
+
+sys.path.insert(0, str(sp))
+from agent.agent_runtime_helpers import strip_think_blocks as s
+assert s(None, "draft</think:6124c78e>answer") == "answer"
+assert s(None, "<think>x</think>ok") == "ok" and s(None, "plain") == "plain"
+print("    self-test ok")
+PYEOF
+echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

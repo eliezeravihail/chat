@@ -3,7 +3,7 @@
 # One-shot Hermes Agent bootstrap for a fresh Ubuntu 24.04 VM — x86 or ARM
 # (Oracle Cloud Always Free Ampere A1, or GCP e2-micro). Sets up EVERYTHING
 # except the WhatsApp QR scan:
-#   swap (small machines only), deps, hermes-agent install, OpenRouter + HY4-flash +
+#   swap (small machines only), deps, hermes-agent install, OpenRouter + DeepSeek-v4.1-flash +
 #   free fallbacks, Groq voice-note transcription, encrypted ~/.hermes,
 #   Hebrew persona (SOUL.md), WhatsApp whitelist, gateway user service.
 #
@@ -31,7 +31,7 @@ fi
 if [ -z "${ALLOWED_NUMBERS:-}" ]; then
   read -rp "Allowed WhatsApp numbers, digits only, comma-separated (e.g. PHONE_REDACTED,97250...): " ALLOWED_NUMBERS
 fi
-PRIMARY_MODEL="${PRIMARY_MODEL:-tencent/hy4-flash}"
+PRIMARY_MODEL="${PRIMARY_MODEL:-deepseek/deepseek-v4.1-flash}"
 GROQ_KEY="${GROQ_KEY:-}"
 
 # Hermes needs Python >= 3.11 (Ubuntu 24.04 ships 3.12; 22.04 ships 3.10 — too old).
@@ -140,6 +140,8 @@ agent:
   # ongoing transcript is part of the session, not the 'memory' toolset.
   disabled_toolsets: [session_search, memory, browser, spotify, web]
 fallback_providers:
+  - provider: openrouter
+    model: tencent/hy4-flash
   - provider: openrouter
     model: tencent/hy3
   - provider: openrouter

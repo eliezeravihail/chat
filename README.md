@@ -1,7 +1,7 @@
 # chat — אהרון, בוט WhatsApp בעברית (Hermes)
 
 בוט WhatsApp פרטי שמריץ סוכן [Hermes](https://github.com/nousresearch/hermes-agent)
-של Nous Research על VM חינמי, מול מודלי OpenRouter (ברירת מחדל **HY4-flash** עם נפילה
+של Nous Research על VM חינמי, מול מודלי OpenRouter (ברירת מחדל **DeepSeek-v4.1-flash** עם נפילה
 אוטומטית למודלים חינמיים). האישיות: **אהרון** — נוכחות תומכת ומקצועית בעברית
 (מוגדרת ב-`SOUL.md`). **בלי מגבלת הודעות, בלי Twilio, בלי פייסבוק.** הגישה
 מוגבלת למספרים מורשים בלבד, והזיכרון מוצפן במנוחה.
@@ -28,7 +28,7 @@
 
 1. VM חינמי (Oracle Cloud Always Free; גוגל מחייבת על הכתובת) + מספר WhatsApp
    ייעודי על טלפון ישן (חיבור "מכשיר מקושר" — לכן מספר ייעודי, לא האישי).
-2. `hermes/setup-hermes-vm.sh`: ‏Hermes, ‏OpenRouter + HY4-flash, תמלול הודעות קוליות
+2. `hermes/setup-hermes-vm.sh`: ‏Hermes, ‏OpenRouter + DeepSeek-v4.1-flash, תמלול הודעות קוליות
    (Groq), האישיות (`SOUL.md`), ה-whitelist והצפנת הזיכרון.
 3. `hermes/repair-whatsapp.sh`: סריקת QR והפעלת השירות, ואז 5 דקות לא נוגעים.
    עריכת האישיות/הסגנון = עריכת `SOUL.md`.

@@ -5,7 +5,7 @@
 כלים, ו-WhatsApp מובנה — **בלי מגבלת הודעות**. העלות היחידה: טוקנים ב-OpenRouter.
 
 ```
-WhatsApp (מספר ייעודי) ⇄ Hermes על VM חינמי ⇄ OpenRouter (HY4-flash → HY3 → חינמי)
+WhatsApp (מספר ייעודי) ⇄ Hermes על VM חינמי ⇄ OpenRouter (DeepSeek-v4.1-flash → HY4-flash → HY3 → חינמי)
                               ↳ הודעות קוליות → טקסט (Groq Whisper, חינמי)
 ```
 
@@ -45,7 +45,7 @@ OPENROUTER_KEY=sk-or-... GROQ_KEY=gsk_... HERMES_MEMORY_KEY='<הערך מהסו�
 ‏`GROQ_KEY` ו-`HERMES_MEMORY_KEY` אופציונליים אך מומלצים.) הסקריפט עובד גם על ARM.
 
 הסקריפט מגדיר: swap (רק במכונות קטנות), התקנת Hermes, ‏OpenRouter, מודל ראשי
-**tencent/hy4-flash** עם **נפילה אוטומטית ל-HY3 ולמודלים חינמיים**, תמלול קולי דרך Groq,
+**deepseek/deepseek-v4.1-flash** עם **נפילה אוטומטית ל-HY4-flash, ל-HY3 ולמודלים חינמיים**, תמלול קולי דרך Groq,
 הצפנת `~/.hermes`, אישיות **פסיכותרפיסט בשם אהרון** בעברית (SOUL.md — גישה
 ממוקדת-אדם ומבוססת-אמונה, עם גבולות ברורים והפניה לעזרה במצוקה), whitelist,
 ושירות gateway (מותקן, לא מופעל עד הסריקה).
@@ -229,7 +229,7 @@ whatsapp:
 
 ## כוונון: מהירות, כלים וסקילים
 
-- **מהירות:** HY4-flash עם "חשיבה" (reasoning) פעילה איטי מיותר לשיחת תמיכה. לכיבוי,
+- **מהירות:** מודל עם "חשיבה" (reasoning) פעילה איטי מיותר לשיחת תמיכה. לכיבוי,
   הוסף ל-`~/.hermes/config.yaml`:
   ```yaml
   agent:

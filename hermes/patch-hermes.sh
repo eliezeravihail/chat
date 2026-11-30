@@ -18,6 +18,9 @@
 #      (no opening tag, hash suffix) that Hermes doesn't recognise, so the
 #      draft + the answer were both sent to WhatsApp. Patched to drop
 #      everything before such a tag.
+#   5. Groq transcription ignored stt.language and stt.groq.model, so Whisper
+#      guessed the language (often wrong for Hebrew) and always used turbo.
+#      Patched to pass the configured language (default he) and model.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -47,7 +50,7 @@ if [ ! -d "$BR/node_modules" ]; then
   (cd "$BR" && npm ci --omit=dev --silent)
 fi
 
-echo "==> patch 3/4 + 4/4 audio transcription, orphan think tag"
+echo "==> patch 3-5: audio transcription, orphan think tag, Groq language"
 "$PY" - "$SP" <<'PYEOF'
 import pathlib, sys
 sp = pathlib.Path(sys.argv[1])
@@ -87,6 +90,37 @@ patch(
     "        content = content[_m[-1].end():].lstrip()\n"
     + ANCHOR,
     "Aharon: orphan close tag",
+)
+
+T = "tools/transcription_tools.py"
+patch(
+    T,
+    "def _transcribe_groq(file_path: str, model_name: str) -> Dict[str, Any]:\n",
+    "def _transcribe_groq(file_path: str, model_name: str, language: Optional[str] = None) -> Dict[str, Any]:\n"
+    "    # Aharon: groq language — pin the language instead of auto-detect\n",
+    "Aharon: groq language",
+)
+patch(
+    T,
+    "                    file=audio_file,\n"
+    "                    response_format=\"text\",\n"
+    "                )\n",
+    "                    file=audio_file,\n"
+    "                    response_format=\"text\",\n"
+    "                    **({\"language\": language} if language else {}),\n"
+    "                )\n",
+    "**({\"language\": language} if language else {})",
+)
+patch(
+    T,
+    "        model_name = model or DEFAULT_GROQ_STT_MODEL\n"
+    "        return _transcribe_groq(file_path, model_name)\n",
+    "        # Aharon: honour stt.groq.model / stt.groq.language (default Hebrew)\n"
+    "        groq_cfg = stt_config.get(\"groq\") or {}\n"
+    "        model_name = model or groq_cfg.get(\"model\") or DEFAULT_GROQ_STT_MODEL\n"
+    "        language = groq_cfg.get(\"language\") or stt_config.get(\"language\") or \"he\"\n"
+    "        return _transcribe_groq(file_path, model_name, language)\n",
+    "Aharon: honour stt.groq.model",
 )
 
 sys.path.insert(0, str(sp))

@@ -1,0 +1,88 @@
+"""Two helpers in one chat: Aharon and Yosef.
+
+Each chat picks its helper with /אהרון or /יוסף. The history stays the same;
+only the SOUL (system prompt) changes. Aharon uses ~/.hermes/SOUL.md as
+before; Yosef uses ~/.hermes/souls/yosef.md. A new chat starts with Aharon.
+
+Privacy: the choice is stored under a hash of the chat key, and the log
+(~/.hermes/logs/souls.log) records only time, hashed chat and helper name.
+"""
+import hashlib
+import json
+import os
+import pathlib
+import time
+
+# command word -> slug. "aharon" means the regular SOUL.md.
+SOULS = {"אהרון": "aharon", "יוסף": "yosef"}
+DEFAULT = "aharon"
+
+
+def _home():
+    return pathlib.Path(os.environ.get("HERMES_HOME") or pathlib.Path.home() / ".hermes")
+
+
+def _key(session_key):
+    return hashlib.sha256(str(session_key).encode("utf-8")).hexdigest()[:16]
+
+
+def _choices_path():
+    return _home() / "souls" / "choice.json"
+
+
+def _load():
+    try:
+        return json.loads(_choices_path().read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def choice(session_key):
+    return _load().get(_key(session_key), DEFAULT)
+
+
+def _set_choice(session_key, slug):
+    d = _load()
+    d[_key(session_key)] = slug
+    p = _choices_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d), encoding="utf-8")
+    os.replace(tmp, p)
+    try:
+        log = _home() / "logs" / "souls.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": int(time.time()), "chat": _key(session_key)[:8], "soul": slug}) + "\n")
+    except Exception:
+        pass
+
+
+def maybe_switch(text, session_key):
+    """If text is /אהרון or /יוסף, store the choice and return the reply; else None."""
+    t = (text or "").strip()
+    if not t.startswith("/"):
+        return None
+    name = t[1:].strip()
+    slug = SOULS.get(name)
+    if slug is None:
+        return None
+    if slug != "aharon" and not (_home() / "souls" / f"{slug}.md").exists():
+        return None
+    _set_choice(session_key, slug)
+    return f"מעכשיו מדבר איתך {name}."
+
+
+def soul_for(agent):
+    """The SOUL text for this agent's chat, or None to use the regular SOUL.md."""
+    key = getattr(agent, "_gateway_session_key", None)
+    if not key:
+        return None
+    slug = choice(key)
+    if slug == "aharon":
+        return None
+    p = _home() / "souls" / f"{slug}.md"
+    try:
+        return p.read_text(encoding="utf-8").strip() or None
+    except Exception:
+        return None

@@ -83,6 +83,13 @@ WhatsApp משלימה את רישום המכשיר בדקות הראשונות; 
 זמן), בלי טקסט. כיבוי: `AHARON_GUARD=off` ב-`~/.hermes/.env`. הקוד:
 `hermes/aharon_guard.py`, מחובר דרך `patch-hermes.sh`.
 
+**שני עוזרים: אהרון ויוסף.** כל צ'אט בוחר עוזר בפקודה `/אהרון` או `/יוסף`.
+ההיסטוריה נשארת, ומתחלפת רק ההנחיה. צ'אט חדש מתחיל באהרון. אהרון קורא את
+`~/.hermes/SOUL.md` (מ-`SOUL.md` בריפו), ויוסף קורא את `~/.hermes/souls/yosef.md`
+(מ-`YOSEF.md` בריפו). הבחירה נשמרת ב-`~/.hermes/souls/choice.json` לפי hash של
+הצ'אט, וב-`~/.hermes/logs/souls.log` נרשמות רק החלפות (זמן, hash, שם), בלי
+תוכן. הקוד: `hermes/aharon_souls.py`, מחובר דרך `patch-hermes.sh`.
+
 ## הודעות קוליות
 
 הודעה קולית שנשלחת לבוט מתומללת אוטומטית (Hermes מובנה; הספק: **Groq**,

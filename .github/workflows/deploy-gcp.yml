@@ -75,6 +75,9 @@ jobs:
             mountpoint -q ~/.hermes || gocryptfs -allow_other -passfile ~/.hermes.key ~/.hermes.cipher ~/.hermes || true
             # Refresh the persona from the repo into the (encrypted) store.
             curl -fsSL https://raw.githubusercontent.com/eliezeravihail/chat/main/SOUL.md -o ~/.hermes/SOUL.md || true
+            # Second helper (Yosef), picked per chat with /יוסף.
+            mkdir -p ~/.hermes/souls
+            curl -fsSL https://raw.githubusercontent.com/eliezeravihail/chat/main/YOSEF.md -o ~/.hermes/souls/yosef.md || true
             # Sync the WhatsApp allowlist from the GitHub secret, if provided, so
             # "who the bot answers" is managed from GitHub instead of over SSH.
             if [ -n "${WA_ALLOWED}" ]; then

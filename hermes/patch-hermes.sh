@@ -24,6 +24,8 @@
 #   6. Argue guard in shadow mode (aharon_guard.py): replies with suspicious
 #      words go to a judge model in the background; only labels are logged
 #      to ~/.hermes/logs/guard.log. AHARON_GUARD=off in ~/.hermes/.env stops it.
+#   7. Two helpers (aharon_souls.py): /אהרון or /יוסף switches the SOUL for
+#      that chat only, keeping the history. Yosef reads ~/.hermes/souls/yosef.md.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -226,7 +228,75 @@ patch(
     "Aharon: argue guard (shadow)",
 )
 
+# Two helpers, Aharon and Yosef: /אהרון or /יוסף picks the SOUL for this chat,
+# with the same history. Aharon = ~/.hermes/SOUL.md, Yosef = ~/.hermes/souls/yosef.md.
+# Module: hermes/aharon_souls.py.
+shutil.copy(pathlib.Path(sys.argv[2]) / "aharon_souls.py", sp / "gateway" / "aharon_souls.py")
+patch(
+    "gateway/run.py",
+    "        # Check for commands\n"
+    "        command = event.get_command()\n",
+    "        # Aharon: soul switch (/אהרון, /יוסף) - per chat, same history\n"
+    "        try:\n"
+    "            from gateway import aharon_souls\n"
+    "            _soul_key = self._session_key_for_source(source)\n"
+    "            _soul_reply = aharon_souls.maybe_switch(event.text, _soul_key)\n"
+    "            if _soul_reply is not None:\n"
+    "                self._evict_cached_agent(_soul_key)\n"
+    "                return _soul_reply\n"
+    "        except Exception:\n"
+    "            logger.debug('soul switch failed', exc_info=True)\n"
+    "\n"
+    "        # Check for commands\n"
+    "        command = event.get_command()\n",
+    "Aharon: soul switch",
+)
+patch(
+    "agent/system_prompt.py",
+    "        _soul_content = _r.load_soul_md(_ctx_len)\n",
+    "        # Aharon: per-chat soul (Yosef), falls back to SOUL.md\n"
+    "        _soul_content = None\n"
+    "        try:\n"
+    "            from gateway import aharon_souls\n"
+    "            _soul_content = aharon_souls.soul_for(agent)\n"
+    "        except Exception:\n"
+    "            pass\n"
+    "        if not _soul_content:\n"
+    "            _soul_content = _r.load_soul_md(_ctx_len)\n",
+    "Aharon: per-chat soul (Yosef)",
+)
+patch(
+    "agent/conversation_loop.py",
+    "        from agent.prompt_builder import load_soul_md\n"
+    "        _soul = load_soul_md()\n",
+    "        from agent.prompt_builder import load_soul_md\n"
+    "        # Aharon: per-chat soul in the rebuild check\n"
+    "        _soul = None\n"
+    "        try:\n"
+    "            from gateway import aharon_souls\n"
+    "            _soul = aharon_souls.soul_for(agent)\n"
+    "        except Exception:\n"
+    "            pass\n"
+    "        _soul = _soul or load_soul_md()\n",
+    "Aharon: per-chat soul in the rebuild check",
+)
+
 sys.path.insert(0, str(sp))
+import os, tempfile
+from gateway import aharon_souls as A
+_old_home = os.environ.get("HERMES_HOME")
+os.environ["HERMES_HOME"] = tempfile.mkdtemp()
+(pathlib.Path(os.environ["HERMES_HOME"]) / "souls").mkdir()
+(pathlib.Path(os.environ["HERMES_HOME"]) / "souls" / "yosef.md").write_text("# יוסף", encoding="utf-8")
+class _Ag: _gateway_session_key = "k"
+assert A.soul_for(_Ag) is None
+assert A.maybe_switch("/יוסף", "k") and A.soul_for(_Ag) == "# יוסף"
+assert A.maybe_switch("/אהרון", "k") and A.soul_for(_Ag) is None
+assert A.maybe_switch("שלום", "k") is None and A.maybe_switch("/עזרה", "k") is None
+if _old_home is None:
+    del os.environ["HERMES_HOME"]
+else:
+    os.environ["HERMES_HOME"] = _old_home
 from gateway.aharon_guard import triggers
 assert triggers("הנה, זה מוכיח") == ["hine"] and triggers("מה עובר עליך?") == []
 from agent.agent_runtime_helpers import strip_think_blocks as s

@@ -9,7 +9,7 @@
 #
 # Usage (all on one line, fill in your values):
 #   OPENROUTER_KEY=sk-or-... GROQ_KEY=gsk_... HERMES_MEMORY_KEY=<same as the \
-#     GitHub secret> ALLOWED_NUMBERS=PHONE_REDACTED,PHONE_REDACTED bash setup-hermes-vm.sh
+#     GitHub secret> ALLOWED_NUMBERS=<number1>,<number2> bash setup-hermes-vm.sh
 #
 # Or just run `bash setup-hermes-vm.sh` and answer the prompts.
 #   GROQ_KEY          optional — free key from console.groq.com; enables Hebrew
@@ -29,7 +29,7 @@ if [ -z "${OPENROUTER_KEY:-}" ]; then
   read -rp "OpenRouter API key (sk-or-...): " OPENROUTER_KEY
 fi
 if [ -z "${ALLOWED_NUMBERS:-}" ]; then
-  read -rp "Allowed WhatsApp numbers, digits only, comma-separated (e.g. PHONE_REDACTED,97250...): " ALLOWED_NUMBERS
+  read -rp "Allowed WhatsApp numbers, digits only, comma-separated (e.g. 9725XXXXXXXX,9725YYYYYYYY): " ALLOWED_NUMBERS
 fi
 PRIMARY_MODEL="${PRIMARY_MODEL:-deepseek/deepseek-v4.1-flash}"
 GROQ_KEY="${GROQ_KEY:-}"

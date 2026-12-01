@@ -17,3 +17,11 @@ env/
 
 # Local secrets notes — never commit
 סודות.txt
+
+# Raw conversations from experiments stay on this PC only (personal data)
+experiments/*/pairs/
+experiments/*/judge/
+experiments/*/results.json
+experiments/*/KEY.json
+experiments/replay-*/results*.md
+experiments/replay-*/run.py

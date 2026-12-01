@@ -140,6 +140,32 @@ patch(
     "Aharon: live WhatsApp Web version",
 )
 
+# Privacy: logs are kept on disk, so they record message sizes, never text
+# or the sender's display name.
+patch(
+    "gateway/run.py",
+    '        _msg_preview = (event.text or "")[:80].replace("\\n", " ")\n'
+    '        _reply_id = getattr(event, "reply_to_message_id", None)\n'
+    '        _reply_txt = (getattr(event, "reply_to_text", None) or "")[:80].replace("\\n", " ")\n'
+    '        logger.info(\n'
+    '            "inbound message: platform=%s user=%s chat=%s msg=%r reply_to_id=%s reply_to_text=%r",\n'
+    '            _platform_name, source.user_name or source.user_id or "unknown",\n',
+    '        # Aharon: no message text in logs\n'
+    '        _msg_preview = f"<{len(event.text or \'\')} chars>"\n'
+    '        _reply_id = getattr(event, "reply_to_message_id", None)\n'
+    '        _reply_txt = f"<{len(getattr(event, \'reply_to_text\', None) or \'\')} chars>"\n'
+    '        logger.info(\n'
+    '            "inbound message: platform=%s user=%s chat=%s msg=%s reply_to_id=%s reply_to_text=%s",\n'
+    '            _platform_name, source.user_id or "unknown",\n',
+    "Aharon: no message text in logs",
+)
+patch(
+    "agent/turn_context.py",
+    '    _msg_preview = (_preview_text[:80] + "...") if len(_preview_text) > 80 else _preview_text\n',
+    '    _msg_preview = f"<{len(_preview_text)} chars>"  # Aharon: no message text in logs\n',
+    "Aharon: no message text in logs",
+)
+
 sys.path.insert(0, str(sp))
 from agent.agent_runtime_helpers import strip_think_blocks as s
 assert s(None, "draft</think:6124c78e>answer") == "answer"

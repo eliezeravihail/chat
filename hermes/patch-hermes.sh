@@ -21,6 +21,9 @@
 #   5. Groq transcription ignored stt.language and stt.groq.model, so Whisper
 #      guessed the language (often wrong for Hebrew) and always used turbo.
 #      Patched to pass the configured language (default he) and model.
+#   6. Argue guard in shadow mode (aharon_guard.py): replies with suspicious
+#      words go to a judge model in the background; only labels are logged
+#      to ~/.hermes/logs/guard.log. AHARON_GUARD=off in ~/.hermes/.env stops it.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -51,7 +54,8 @@ if [ ! -d "$BR/node_modules" ]; then
 fi
 
 echo "==> patch 3-5: audio transcription, orphan think tag, Groq language"
-"$PY" - "$SP" <<'PYEOF'
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+"$PY" - "$SP" "$HERE" <<'PYEOF'
 import pathlib, sys
 sp = pathlib.Path(sys.argv[1])
 
@@ -196,7 +200,35 @@ patch(
     "Aharon: no message text in logs",
 )
 
+# Argue guard, shadow mode: after each reply, flagged replies go to a judge in
+# a background thread and only labels are logged (~/.hermes/logs/guard.log).
+# The reply itself is never changed or delayed. Module: hermes/aharon_guard.py.
+import shutil
+shutil.copy(pathlib.Path(sys.argv[2]) / "aharon_guard.py", sp / "gateway" / "aharon_guard.py")
+patch(
+    "gateway/run.py",
+    '                "response ready: platform=%s chat=%s time=%.1fs api_calls=%d response=%d chars",\n'
+    '                _platform_name, source.chat_id or "unknown",\n'
+    '                _response_time, _api_calls, _resp_len,\n'
+    '            )\n',
+    '                "response ready: platform=%s chat=%s time=%.1fs api_calls=%d response=%d chars",\n'
+    '                _platform_name, source.chat_id or "unknown",\n'
+    '                _response_time, _api_calls, _resp_len,\n'
+    '            )\n'
+    '            # Aharon: argue guard (shadow) - logs labels only, never changes the reply\n'
+    '            try:\n'
+    '                from gateway import aharon_guard\n'
+    '                _prev_bot = next((m.get("content") for m in reversed(history or [])\n'
+    '                                  if m.get("role") == "assistant" and isinstance(m.get("content"), str)), "")\n'
+    '                aharon_guard.shadow(source.chat_id, getattr(event, "text", "") or "", _prev_bot or "", response)\n'
+    '            except Exception:\n'
+    '                pass\n',
+    "Aharon: argue guard (shadow)",
+)
+
 sys.path.insert(0, str(sp))
+from gateway.aharon_guard import triggers
+assert triggers("הנה, זה מוכיח") == ["hine"] and triggers("מה עובר עליך?") == []
 from agent.agent_runtime_helpers import strip_think_blocks as s
 assert s(None, "draft</think:6124c78e>answer") == "answer"
 assert s(None, "<think>x</think>ok") == "ok" and s(None, "plain") == "plain"

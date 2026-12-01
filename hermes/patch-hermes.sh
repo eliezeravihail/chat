@@ -140,6 +140,36 @@ patch(
     "Aharon: live WhatsApp Web version",
 )
 
+# An ongoing chat reuses the system prompt stored with the session, so a new
+# SOUL.md reached only chats started after /new. Treat the stored prompt as
+# stale when the current SOUL.md is not in it: the chat keeps its history
+# and gets the new SOUL on its next message.
+patch(
+    "agent/conversation_loop.py",
+    "    stored_provider = line_value(\"Provider\")\n"
+    "    current_provider = str(getattr(agent, \"provider\", \"\") or \"\").strip()\n"
+    "    if stored_provider and current_provider and stored_provider != current_provider:\n"
+    "        return False\n"
+    "\n"
+    "    return True\n",
+    "    stored_provider = line_value(\"Provider\")\n"
+    "    current_provider = str(getattr(agent, \"provider\", \"\") or \"\").strip()\n"
+    "    if stored_provider and current_provider and stored_provider != current_provider:\n"
+    "        return False\n"
+    "\n"
+    "    # Aharon: rebuild when SOUL.md changed\n"
+    "    try:\n"
+    "        from agent.prompt_builder import load_soul_md\n"
+    "        _soul = load_soul_md()\n"
+    "        if _soul and _soul not in prompt:\n"
+    "            return False\n"
+    "    except Exception:\n"
+    "        pass\n"
+    "\n"
+    "    return True\n",
+    "Aharon: rebuild when SOUL.md changed",
+)
+
 # Privacy: logs are kept on disk, so they record message sizes, never text
 # or the sender's display name.
 patch(

@@ -123,6 +123,23 @@ patch(
     "Aharon: honour stt.groq.model",
 )
 
+# WhatsApp rejects outdated clients with 405 "Connection Failure", and the
+# version list Baileys downloads from GitHub lags behind. Read the live
+# revision from WhatsApp Web itself; fall back to Baileys' list.
+patch(
+    "scripts/whatsapp-bridge/bridge.js",
+    "  const { version } = await fetchLatestBaileysVersion();\n",
+    "  // Aharon: live WhatsApp Web version (stale versions get 405)\n"
+    "  let version;\n"
+    "  try {\n"
+    "    const sw = await (await fetch('https://web.whatsapp.com/sw.js', { signal: AbortSignal.timeout(10000) })).text();\n"
+    "    const rev = sw.match(/client_revision\\\\?\"?:\\s*(\\d+)/);\n"
+    "    if (rev) version = [2, 3000, Number(rev[1])];\n"
+    "  } catch {}\n"
+    "  if (!version) ({ version } = await fetchLatestBaileysVersion());\n",
+    "Aharon: live WhatsApp Web version",
+)
+
 sys.path.insert(0, str(sp))
 from agent.agent_runtime_helpers import strip_think_blocks as s
 assert s(None, "draft</think:6124c78e>answer") == "answer"

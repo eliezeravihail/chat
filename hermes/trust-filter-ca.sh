@@ -44,6 +44,7 @@ cat > "$HOME/.config/systemd/user/hermes-gateway.service.d/ca.conf" <<UNIT
 # Trust the system CA store (it includes the filter root) — see trust-filter-ca.sh
 Environment=SSL_CERT_FILE=$BUNDLE
 Environment=REQUESTS_CA_BUNDLE=$BUNDLE
+Environment=NODE_EXTRA_CA_CERTS=$BUNDLE
 UNIT
 systemctl --user daemon-reload 2>/dev/null || true
 

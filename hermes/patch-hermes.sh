@@ -286,6 +286,25 @@ patch(
     "        _soul = _soul or load_soul_md()\n",
     "Aharon: per-chat soul in the rebuild check",
 )
+# The switch must also work while a reply is still running: that path returns
+# before "# Check for commands". Don't evict the running agent here; the
+# rebuild check above swaps the SOUL on the next turn.
+patch(
+    "gateway/run.py",
+    "        # PRIORITY handling when an agent is already running for this session.\n",
+    "        # Aharon: soul switch while a reply is running\n"
+    "        if _quick_key in self._running_agents:\n"
+    "            try:\n"
+    "                from gateway import aharon_souls\n"
+    "                _soul_reply = aharon_souls.maybe_switch(event.text, _quick_key)\n"
+    "                if _soul_reply is not None:\n"
+    "                    return _soul_reply\n"
+    "            except Exception:\n"
+    "                logger.debug('soul switch (busy) failed', exc_info=True)\n"
+    "\n"
+    "        # PRIORITY handling when an agent is already running for this session.\n",
+    "Aharon: soul switch while busy",
+)
 
 # Documents: inline PDF/DOCX text; unreadable documents get an automatic
 # reply before the model is called. Module: hermes/aharon_docs.py.

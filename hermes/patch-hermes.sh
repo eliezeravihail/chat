@@ -26,6 +26,10 @@
 #      to ~/.hermes/logs/guard.log. AHARON_GUARD=off in ~/.hermes/.env stops it.
 #   7. Two helpers (aharon_souls.py): /אהרון or /יוסף switches the SOUL for
 #      that chat only, keeping the history. Yosef reads ~/.hermes/souls/yosef.md.
+#   8. Documents (aharon_docs.py): Hermes told the tool-less model to extract
+#      a PDF itself; DeepSeek returned nothing and the fallback models answered
+#      with garbage. Now PDF/DOCX text is inlined (Hebrew order fixed), and a
+#      document that can't be read gets an automatic reply, never the model.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -35,6 +39,8 @@ BRIDGE_TAG="${HERMES_BRIDGE_TAG:-v2026.7.20}"   # source tag matching hermes-age
 
 echo "==> patch 1/4 messaging deps"
 "$VENV/bin/pip" install -q "aiohttp==3.14.1" "brotlicffi==1.2.0.1" "qrcode==7.4.2"
+# document reading (patch 8)
+"$VENV/bin/pip" install -q "pymupdf==1.26.3" "python-docx==1.2.0" "python-bidi==0.6.6"
 
 echo "==> patch 2/4 WhatsApp bridge"
 BR="$SP/scripts/whatsapp-bridge"
@@ -281,6 +287,43 @@ patch(
     "Aharon: per-chat soul in the rebuild check",
 )
 
+# Documents: inline PDF/DOCX text; unreadable documents get an automatic
+# reply before the model is called. Module: hermes/aharon_docs.py.
+shutil.copy(pathlib.Path(sys.argv[2]) / "aharon_docs.py", sp / "gateway" / "aharon_docs.py")
+patch(
+    "gateway/run.py",
+    "        # Aharon: soul switch (/אהרון, /יוסף) - per chat, same history\n",
+    "        # Aharon: unreadable document - automatic reply, the model never sees it\n"
+    "        try:\n"
+    "            from gateway import aharon_docs\n"
+    "            _doc_reply = aharon_docs.unreadable_reply(event, lambda i: (\n"
+    "                _event_media_is_image(event, i) or _event_media_is_audio(event, i)\n"
+    "                or _event_media_is_video(event, i)))\n"
+    "            if _doc_reply is not None:\n"
+    "                return _doc_reply\n"
+    "        except Exception:\n"
+    "            logger.debug('document check failed', exc_info=True)\n"
+    "\n"
+    "        # Aharon: soul switch (/אהרון, /יוסף) - per chat, same history\n",
+    "Aharon: unreadable document",
+)
+patch(
+    "gateway/run.py",
+    "    return (\n"
+    "        f\"[The user sent a document: '{display_name}'. It is saved at: {agent_path}. \"\n",
+    "    # Aharon: inline PDF/DOCX text (the model has no tools to read files)\n"
+    "    try:\n"
+    "        from gateway import aharon_docs\n"
+    "        _inline = aharon_docs.note(display_name, agent_path, mtype)\n"
+    "        if _inline:\n"
+    "            return _inline\n"
+    "    except Exception:\n"
+    "        pass\n"
+    "    return (\n"
+    "        f\"[The user sent a document: '{display_name}'. It is saved at: {agent_path}. \"\n",
+    "Aharon: inline PDF/DOCX text",
+)
+
 sys.path.insert(0, str(sp))
 import os, tempfile
 from gateway import aharon_souls as A
@@ -302,6 +345,19 @@ assert triggers("הנה, זה מוכיח") == ["hine"] and triggers("מה עוב
 from agent.agent_runtime_helpers import strip_think_blocks as s
 assert s(None, "draft</think:6124c78e>answer") == "answer"
 assert s(None, "<think>x</think>ok") == "ok" and s(None, "plain") == "plain"
+from gateway import aharon_docs as D
+_tmp = pathlib.Path(tempfile.mkdtemp())
+import fitz
+_pdf = fitz.open(); _pdf.new_page().insert_text((72, 72), "hello"); _pdf.save(_tmp / "a.pdf")
+_blank = fitz.open(); _blank.new_page(); _blank.save(_tmp / "b.pdf")
+(_tmp / "c.xlsx").write_bytes(b"PK\x03\x04")
+assert D.extract(str(_tmp / "a.pdf")) == "hello"
+assert D.extract(str(_tmp / "b.pdf")) is None
+class _Ev: media_urls = [str(_tmp / "a.pdf")]; media_types = ["application/pdf"]
+assert D.unreadable_reply(_Ev, lambda i: False) is None
+_Ev.media_urls = [str(_tmp / "b.pdf"), str(_tmp / "c.xlsx")]; _Ev.media_types = ["application/pdf", ""]
+assert D.unreadable_reply(_Ev, lambda i: False) == D.UNREADABLE_REPLY
+assert D.unreadable_reply(_Ev, lambda i: True) is None
 print("    self-test ok")
 PYEOF
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

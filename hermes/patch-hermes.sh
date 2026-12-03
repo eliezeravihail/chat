@@ -303,7 +303,7 @@ patch(
     "                logger.debug('soul switch (busy) failed', exc_info=True)\n"
     "\n"
     "        # PRIORITY handling when an agent is already running for this session.\n",
-    "Aharon: soul switch while busy",
+    "Aharon: soul switch while a reply is running",
 )
 
 # Documents: inline PDF/DOCX text; unreadable documents get an automatic
@@ -341,6 +341,16 @@ patch(
     "    return (\n"
     "        f\"[The user sent a document: '{display_name}'. It is saved at: {agent_path}. \"\n",
     "Aharon: inline PDF/DOCX text",
+)
+
+# No "home channel" onboarding notice: Hermes sent it, in English, on the
+# first message of every new conversation. Aharon has no use for a home channel.
+patch(
+    "gateway/run.py",
+    "                await self._deliver_platform_notice(source, notice)\n",
+    "                # Aharon: no home channel notice\n"
+    "                logger.debug('home channel notice suppressed')\n",
+    "Aharon: no home channel notice",
 )
 
 sys.path.insert(0, str(sp))

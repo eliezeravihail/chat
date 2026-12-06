@@ -353,6 +353,19 @@ patch(
     "Aharon: no home channel notice",
 )
 
+# No "Switched to fallback model" notice either: it went to the chat in
+# English, with model names, whenever a reply fell back to another model.
+patch(
+    "agent/chat_completion_helpers.py",
+    "        agent._pending_fallback_notice = (\n"
+    "            f\"🔄 Switched to fallback model: {old_model} via {old_provider} \"\n"
+    "            f\"→ {fb_model} via {fb_provider}\"\n"
+    "        )\n",
+    "        # Aharon: no fallback notice to the user\n"
+    "        agent._pending_fallback_notice = None\n",
+    "Aharon: no fallback notice",
+)
+
 sys.path.insert(0, str(sp))
 import os, tempfile
 from gateway import aharon_souls as A

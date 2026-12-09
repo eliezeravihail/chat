@@ -91,8 +91,11 @@ fi
 grep -q '^user_allow_other' /etc/fuse.conf 2>/dev/null || echo 'user_allow_other' | sudo tee -a /etc/fuse.conf >/dev/null
 mkdir -p "$CIPHER" "$HH"
 [ -f "$CIPHER/gocryptfs.conf" ] || gocryptfs -init -passfile "$KEYFILE" "$CIPHER"
-mountpoint -q "$HH" || gocryptfs -allow_other -passfile "$KEYFILE" "$CIPHER" "$HH"
-# auto-mount on boot, before the hermes gateway
+mountpoint -q "$HH" || gocryptfs -allow_other -nonempty -passfile "$KEYFILE" "$CIPHER" "$HH"
+# auto-mount on boot, before the hermes gateway. -nonempty: if the store was
+# unmounted at shutdown before the gateway exited, the gateway leaves a few
+# files in the bare mountpoint; without it the mount fails on the next boot
+# and the gateway (which refuses an unmounted store) never comes up.
 sudo tee /etc/systemd/system/hermes-crypt.service >/dev/null <<UNIT
 [Unit]
 Description=Mount encrypted Hermes store (gocryptfs)
@@ -102,7 +105,7 @@ Before=hermes-gateway.service
 Type=oneshot
 RemainAfterExit=yes
 User=$(whoami)
-ExecStart=/usr/bin/gocryptfs -allow_other -passfile $KEYFILE $CIPHER $HH
+ExecStart=/usr/bin/gocryptfs -allow_other -nonempty -passfile $KEYFILE $CIPHER $HH
 ExecStop=/bin/fusermount -u $HH
 [Install]
 WantedBy=multi-user.target

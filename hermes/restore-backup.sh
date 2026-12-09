@@ -26,7 +26,7 @@ SNAP="${1:-}"; WITH_WA=0
 
 HH="${HERMES_HOME:-$HOME/.hermes}"
 sudo systemctl start hermes-crypt >/dev/null 2>&1 || true
-mountpoint -q "$HH" || gocryptfs -allow_other -passfile "$HOME/.hermes.key" "$HOME/.hermes.cipher" "$HH"
+mountpoint -q "$HH" || gocryptfs -allow_other -nonempty -passfile "$HOME/.hermes.key" "$HOME/.hermes.cipher" "$HH"
 
 T="$HH/.restore-stage"; rm -rf "$T"; mkdir -p "$T"; trap 'rm -rf "$T"' EXIT
 echo "==> decrypting (wrong key = 'bad decrypt')"

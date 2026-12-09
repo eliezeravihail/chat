@@ -72,7 +72,7 @@ jobs:
             git pull --ff-only
             # Ensure the encrypted store (~/.hermes) is mounted (survives reboots).
             sudo systemctl start hermes-crypt 2>/dev/null || true
-            mountpoint -q ~/.hermes || gocryptfs -allow_other -passfile ~/.hermes.key ~/.hermes.cipher ~/.hermes || true
+            mountpoint -q ~/.hermes || gocryptfs -allow_other -nonempty -passfile ~/.hermes.key ~/.hermes.cipher ~/.hermes || true
             # Refresh the persona from the repo into the (encrypted) store.
             curl -fsSL https://raw.githubusercontent.com/eliezeravihail/chat/main/SOUL.md -o ~/.hermes/SOUL.md || true
             # Second helper (Yosef), picked per chat with /יוסף.

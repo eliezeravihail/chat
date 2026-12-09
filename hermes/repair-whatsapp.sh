@@ -39,7 +39,7 @@ fi
 if ! mountpoint -q "$HH" 2>/dev/null && [ -d "$HOME/.hermes.cipher" ]; then
   echo "==> mounting encrypted store"
   sudo systemctl start hermes-crypt 2>/dev/null \
-    || gocryptfs -allow_other -passfile "$HOME/.hermes.key" "$HOME/.hermes.cipher" "$HH" || true
+    || gocryptfs -allow_other -nonempty -passfile "$HOME/.hermes.key" "$HOME/.hermes.cipher" "$HH" || true
 fi
 
 echo "==> 1/4 stopping every gateway / bridge process"

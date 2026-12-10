@@ -1,15 +1,20 @@
 """WhatsApp groups for Aharon and Yosef: two helpers on one number.
 
-In a group allowed by whatsapp.group_allow_from (policy "allowlist"):
+In a group allowed by whatsapp.group_allow_from (policy "allowlist", with
+require_mention: false so every message reaches route()):
 
 - Each helper has its own conversation for the group. Aharon's is the
   group's regular session; Yosef's is the same group with thread_id "yosef",
   which gives it a separate session key, history and cached agent, so both
   can answer at the same time. aharon_souls picks the SOUL from the key.
-- route(): a message reaches the helpers it names ("אהרון", "יוסף", in the
-  order written), or the one whose message it replies to; a tag of everyone
-  (@כולם) goes to both, a bare tag of the bot to Aharon. The helpers it doesn't reach get it as observed context.
-- observe(): a message that addresses nobody is observed context for both.
+- route() decides who a message is for. Certain cases are rules: a tag of
+  everyone (@כולם) goes to both; a reply to a helper's message, or to a
+  message that went to a helper, goes to that helper. Everything else is
+  read in context by a small router model (Groq, then the bot's own model),
+  which answers aharon / yosef / both / none, and none when unsure. If both
+  router models fail, names in the message decide, as before.
+- A message reaches the helpers it is for; the others, and both when it is
+  for nobody, get it as observed context.
 - after_reply(): a reply starts with the helper's name (both write from the
   same number) and is observed context for the other helper.
 
@@ -17,14 +22,26 @@ Observed rows reach the model as context, not as requests: the channel
 prompt carries MARKER, which gateway/run.py is patched to recognise.
 Commands (/...) are not routed: they go to the group's regular session.
 One session per group needs group_sessions_per_user: false.
+
+Privacy: the router sees only the recent lines of this group, kept in memory
+(lost on restart). ~/.hermes/logs/router.log records only time, decision,
+how it was made and the latency, never the text.
 """
+from collections import OrderedDict, deque
 from datetime import datetime, timezone
+import asyncio
 import dataclasses
+import json
 import logging
+import os
+import pathlib
+import re
+import time
+import urllib.request
 
 logger = logging.getLogger(__name__)
 
-# slug -> name in the group. The order here is the order of the default.
+# slug -> name in the group. The order here is the order of "both".
 HELPERS = {"aharon": "אהרון", "yosef": "יוסף"}
 THREAD = {"aharon": None, "yosef": "yosef"}
 # A tag of everyone reaches every helper.
@@ -43,7 +60,116 @@ GROUP_PROMPT = (
     "context to understand what is going on. Everyone in the group sees your reply."
 )
 
+# --- router model --------------------------------------------------------
+ROUTER_PROMPT = (
+    "You route messages in a Hebrew WhatsApp group. Two AI helpers live in the group: "
+    "אהרון (aharon) and יוסף (yosef). The rest are people.\n"
+    "Read the recent conversation and decide who the CURRENT message is addressed to.\n"
+    '- "aharon" or "yosef": the message speaks to that helper (by name, by "אתה"/"you" '
+    "right after that helper spoke, or by continuing a conversation with them).\n"
+    "- both: it speaks to both helpers.\n"
+    "- none: it is people talking among themselves, or it only talks ABOUT a helper. "
+    "A name in the third person is not addressing.\n"
+    "When unsure, answer none.\n"
+    'Reply with JSON only: {"to": ["aharon"] | ["yosef"] | ["aharon","yosef"] | []}'
+)
+ROUTERS = (  # tried in order; the first that answers decides
+    # gpt-oss reasons before it answers: keep that short, and leave it room
+    ("groq", "https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", "openai/gpt-oss-120b", 8,
+     {"reasoning_effort": "low"}),
+    ("openrouter", "https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY", "deepseek/deepseek-v4.1-flash", 12,
+     {}),
+)
+CONTEXT_LINES = 12
 
+_recent = {}               # chat_id -> deque of "[name] text"
+_routed = OrderedDict()    # message_id -> slugs it went to (for reply chains)
+
+
+def _remember_line(chat_id, line):
+    _recent.setdefault(chat_id, deque(maxlen=CONTEXT_LINES)).append(line[:400])
+
+
+def _remember_route(message_id, slugs):
+    if not message_id:
+        return
+    _routed[str(message_id)] = list(slugs)
+    while len(_routed) > 500:
+        _routed.popitem(last=False)
+
+
+def _ask(url, key, model, timeout, extra, context, current, tagged):
+    hint = "\n(The message tags the helpers' WhatsApp number.)" if tagged else ""
+    body = {
+        **extra,
+        "model": model,
+        "temperature": 0,
+        "max_tokens": 1500,
+        "messages": [
+            {"role": "system", "content": ROUTER_PROMPT},
+            {"role": "user", "content": "Recent conversation:\n" + ("\n".join(context) or "(none)")
+             + "\n\nCURRENT message:\n" + current + hint},
+        ],
+    }
+    # Groq's edge refuses Python's default User-Agent (error 1010).
+    req = urllib.request.Request(url, json.dumps(body).encode(), {
+        "Authorization": "Bearer " + key, "Content-Type": "application/json",
+        "User-Agent": "group-router/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        text = json.load(r)["choices"][0]["message"]["content"] or ""
+    m = re.search(r"\{.*\}", text, re.S)
+    to = json.loads(m.group(0)).get("to") if m else None
+    if not isinstance(to, list) or any(s not in HELPERS for s in to):
+        raise ValueError("router answered out of format")
+    return [s for s in HELPERS if s in to]
+
+
+def _home():
+    return pathlib.Path(os.environ.get("HERMES_HOME") or pathlib.Path.home() / ".hermes")
+
+
+def _key(name):
+    if os.environ.get(name):
+        return os.environ[name]
+    try:
+        for line in (_home() / ".env").read_text(encoding="utf-8").splitlines():
+            k, _, v = line.partition("=")
+            if k.strip() == name:
+                return v.strip().strip('"').strip("'")
+    except Exception:
+        pass
+    return None
+
+
+def classify(context, current, tagged):
+    """(slugs, how) from the first router model that answers, or (None, error)."""
+    errors = []
+    for name, url, key_env, model, timeout, extra in ROUTERS:
+        key = _key(key_env)
+        if not key:
+            continue
+        try:
+            return _ask(url, key, model, timeout, extra, context, current, tagged), name
+        except Exception as exc:
+            errors.append(f"{name}: {type(exc).__name__}")
+    return None, "; ".join(errors) or "no router key"
+
+
+_classify = classify  # replaced in the self-test
+
+
+def _log(decision, how, seconds):
+    try:
+        log = _home() / "logs" / "router.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": int(time.time()), "to": decision, "how": how,
+                                "s": round(seconds, 2)}) + "\n")
+    except Exception:
+        pass
+
+
+# --- helpers --------------------------------------------------------------
 def _who(data):
     return str(data.get("senderName") or data.get("senderId") or "?").strip()
 
@@ -91,24 +217,52 @@ def mentions_all(data):
     return any(tag in body for tag in ALL_TAGS)
 
 
-def addressed(adapter, data):
-    """Slugs of the helpers this message is for, in the order it names them."""
+def by_rule(adapter, data):
+    """The helpers a message is certainly for, or None when it needs reading."""
     if mentions_all(data):
         return list(HELPERS)
-    body = str(data.get("body") or "")
-    named = sorted((body.find(name), slug) for slug, name in HELPERS.items() if name in body)
-    if named:
-        return [slug for _, slug in named]
     if adapter._message_is_reply_to_bot(data):
         quoted = str(data.get("quotedText") or "").lstrip()
         for slug, name in HELPERS.items():
             if quoted.startswith(name + ":"):
                 return [slug]
-    return ["aharon"]
+    earlier = _routed.get(str(data.get("quotedMessageId") or ""))
+    if earlier:
+        return list(earlier)
+    return None
 
 
+def by_names(adapter, data):
+    """Fallback when no router answers: names in the message, in order."""
+    body = str(data.get("body") or "")
+    named = sorted((body.find(name), slug) for slug, name in HELPERS.items() if name in body)
+    if named:
+        return [slug for _, slug in named]
+    if adapter._message_is_reply_to_bot(data) or adapter._message_mentions_bot(data):
+        return ["aharon"]
+    return []
+
+
+async def addressed(adapter, data):
+    """(slugs, how): who a message is for."""
+    ruled = by_rule(adapter, data)
+    if ruled is not None:
+        return ruled, "rule"
+    chat_id = str(data.get("chatId") or "")
+    tagged = adapter._message_mentions_bot(data)
+    context = list(_recent.get(chat_id, ()))
+    current = f"[{_who(data)}] {_text(data)}"
+    slugs, how = await asyncio.to_thread(_classify, context, current, tagged)
+    if slugs is None:
+        return by_names(adapter, data), f"names ({how})"
+    if tagged and not slugs:
+        slugs = ["aharon"]  # the number was tagged: someone is being asked
+    return slugs, how
+
+
+# --- entry points (patched into the WhatsApp adapter and gateway/run.py) ---
 def observe(adapter, data):
-    """Store a message that addresses nobody as context for both. Never raises."""
+    """Store a message that reached no helper as context for both. Never raises."""
     try:
         if not is_followed_group(adapter, data):
             return
@@ -116,6 +270,7 @@ def observe(adapter, data):
         text = _text(data)
         if not store or not text:
             return
+        _remember_line(str(data.get("chatId") or ""), f"[{_who(data)}] {text}")
         source = adapter.build_source(
             chat_id=str(data.get("chatId") or ""),
             chat_name=data.get("chatName"),
@@ -129,16 +284,20 @@ def observe(adapter, data):
         logger.warning("[whatsapp] could not observe group message: %s", exc)
 
 
-def route(adapter, data, event):
-    """The events to dispatch for one inbound message: one per helper it reaches."""
+async def route(adapter, data, event):
+    """The events to dispatch for one inbound message: one per helper it is for."""
     if event is None:
         return []
     try:
         if not is_followed_group(adapter, data) or str(data.get("body") or "").lstrip().startswith("/"):
             return [event]
-        targets = addressed(adapter, data)
-        store = getattr(adapter, "_session_store", None)
+        started = time.time()
+        targets, how = await addressed(adapter, data)
+        _log(targets, how, time.time() - started)
         text = _text(data)
+        _remember_line(str(data.get("chatId") or ""), f"[{_who(data)}] {text}")
+        _remember_route(data.get("messageId"), targets)
+        store = getattr(adapter, "_session_store", None)
         if store and text:
             for slug in HELPERS:
                 if slug not in targets:
@@ -157,6 +316,7 @@ def after_reply(runner, source, response):
         return response
     slug = _slug_of(source)
     name = HELPERS[slug]
+    _remember_line(str(source.chat_id), f"[{name}] {response}")
     try:
         store = getattr(runner, "session_store", None)
         if store:

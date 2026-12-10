@@ -36,8 +36,11 @@
 #      for the next time it is addressed (stock Hermes drops them). Aharon
 #      and Yosef both live there, each in its own session: a message goes to
 #      the helpers it names, replies start with the helper's name, and each
-#      sees what the other said. A tag of everyone (@כולם) wakes both.
-#      Needs mention_patterns ["אהרון", "יוסף"].
+#      sees what the other said. Who a message is for: @כולם = both; a reply
+#      to a helper or to a message that went to one = that helper; the rest
+#      is read in context by a router model (Groq gpt-oss-120b, then the
+#      bot's DeepSeek; names decide if both fail). Every group message must
+#      reach the router: set whatsapp.require_mention: false.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -423,6 +426,14 @@ patch(
     "                            for event in aharon_groups.route(self, msg_data, event):\n",
     "Aharon: two helpers in groups",
 )
+# route() reads the message in context with a router model, so it is async.
+patch(
+    WA,
+    "                            for event in aharon_groups.route(self, msg_data, event):\n",
+    "                            # Aharon: group router (async)\n"
+    "                            for event in await aharon_groups.route(self, msg_data, event):\n",
+    "Aharon: group router (async)",
+)
 # A tag of everyone (@כולם) wakes both helpers. WhatsApp marks it with
 # contextInfo.nonJidMentions, which the bridge dropped; pass it on as
 # mentionsAll, and let it through the require_mention gate.
@@ -544,21 +555,41 @@ G.observe(_Ad(), {"isGroup": True, "chatId": "x@g.us", "senderName": "רות", "
 G.observe(_Ad(), {"isGroup": True, "chatId": "g@g.us", "fromMe": True, "body": "לא נשמר"})
 assert [r["content"] for r in _St.rows] == ["[רות]\nבוקר טוב"] * 2 and _St.rows[0]["observed"]
 # two helpers: who is addressed, one event each, the other observes
+import asyncio as _aio
+os.environ["HERMES_HOME"] = tempfile.mkdtemp()  # router.log of the test goes here
+(pathlib.Path(os.environ["HERMES_HOME"]) / "souls").mkdir()
+(pathlib.Path(os.environ["HERMES_HOME"]) / "souls" / "yosef.md").write_text("# יוסף", encoding="utf-8")
 class _Ad2(_Ad):
     def _message_is_reply_to_bot(self, d): return bool(d.get("quotedText"))
-def _to(body, **kw): return G.addressed(_Ad2(), dict(body=body, **kw))
-assert _to("אהרון, מה שלומך?") == ["aharon"] and _to("ויוסף?") == ["yosef"]
-assert _to("יוסף ואהרון, מה דעתכם?") == ["yosef", "aharon"]
-assert _to("נו?", quotedText="יוסף:\nכן") == ["yosef"] and _to("@123") == ["aharon"]
+    def _message_mentions_bot(self, d): return bool(d.get("tagged"))
+_seen = []
+def _fake(ctx, cur, tagged):
+    _seen.append(list(ctx))
+    return _answer, "fake"
+G._classify = _fake
+def _to(body, **kw): return _aio.run(G.addressed(_Ad2(), dict(body=body, chatId="g@g.us", **kw)))[0]
+_answer = ["yosef"]
+assert _to("אתה בעצם של אהרון?") == ["yosef"]            # the router reads it, not the name
+assert _to("נו?", quotedText="אהרון:\nכן") == ["aharon"]  # reply to a helper: rule
 assert _to("@כולם מה נשמע?") == ["aharon", "yosef"] and _to("נו", mentionsAll=True) == ["aharon", "yosef"]
+_answer = []
+assert _to("@123", tagged=True) == ["aharon"] and _to("תודה") == []
+_answer = None                                            # no router answered: names decide
+assert _to("יוסף ואהרון?") == ["yosef", "aharon"] and _to("תודה") == []
 assert not G.mentions_all({"body": "כולם פה?"})
 _src = _Src(platform=_Pf.WHATSAPP, chat_id="g@g.us", chat_type="group", user_id="u", user_name="רות")
 from gateway.platforms.base import MessageEvent as _ME
-_ev = _ME(text="[רות]\nיוסף?", source=_src)
+_ev = _ME(text="[רות]\nמה אתה אומר?", source=_src)
 _St.rows.clear()
-_out = G.route(_Ad2(), {"isGroup": True, "chatId": "g@g.us", "senderName": "רות", "body": "יוסף?"}, _ev)
+_answer = ["yosef"]
+_out = _aio.run(G.route(_Ad2(), {"isGroup": True, "chatId": "g@g.us", "senderName": "רות", "body": "מה אתה אומר?", "messageId": "m1"}, _ev))
 assert [e.source.thread_id for e in _out] == ["yosef"] and len(_St.rows) == 1
-assert G.route(_Ad2(), {"isGroup": True, "chatId": "g@g.us", "body": "/יוסף"}, _ev) == [_ev]
+_answer = []
+assert _to("ועוד משהו", quotedMessageId="m1") == ["yosef"]  # reply to a message that went to Yosef
+_to("שאלה אחרת")
+assert "[רות] מה אתה אומר?" in _seen[-1]                     # the router sees the conversation
+assert _aio.run(G.route(_Ad2(), {"isGroup": True, "chatId": "g@g.us", "body": "/יוסף"}, _ev)) == [_ev]
+G._classify = G.classify
 _ka, _ky = _bsk(_src, group_sessions_per_user=False), _bsk(_out[0].source, group_sessions_per_user=False)
 assert _ka != _ky and A._group_slug(_ka) == "aharon" and A._group_slug(_ky) == "yosef"
 assert A._group_slug("agent:main:whatsapp:dm:972") is None and "בקבוצה" in A.maybe_switch("/יוסף", _ka)

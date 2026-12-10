@@ -7,8 +7,8 @@ In a group allowed by whatsapp.group_allow_from (policy "allowlist"):
   which gives it a separate session key, history and cached agent, so both
   can answer at the same time. aharon_souls picks the SOUL from the key.
 - route(): a message reaches the helpers it names ("אהרון", "יוסף", in the
-  order written), or the one whose message it replies to; a bare tag goes to
-  Aharon. The helpers it doesn't reach get it as observed context.
+  order written), or the one whose message it replies to; a tag of everyone
+  (@כולם) goes to both, a bare tag of the bot to Aharon. The helpers it doesn't reach get it as observed context.
 - observe(): a message that addresses nobody is observed context for both.
 - after_reply(): a reply starts with the helper's name (both write from the
   same number) and is observed context for the other helper.
@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 # slug -> name in the group. The order here is the order of the default.
 HELPERS = {"aharon": "אהרון", "yosef": "יוסף"}
 THREAD = {"aharon": None, "yosef": "yosef"}
+# A tag of everyone reaches every helper.
+ALL_TAGS = ("@כולם", "@everyone", "@all")
 
 MARKER = "observed WhatsApp group context"
 
@@ -81,8 +83,18 @@ def is_followed_group(adapter, data):
     return adapter._is_group_allowed(str(data.get("chatId") or ""))
 
 
+def mentions_all(data):
+    """A tag of everyone: WhatsApp's own flag (bridge: mentionsAll), or typed out."""
+    if data.get("mentionsAll"):
+        return True
+    body = str(data.get("body") or "").lower()
+    return any(tag in body for tag in ALL_TAGS)
+
+
 def addressed(adapter, data):
     """Slugs of the helpers this message is for, in the order it names them."""
+    if mentions_all(data):
+        return list(HELPERS)
     body = str(data.get("body") or "")
     named = sorted((body.find(name), slug) for slug, name in HELPERS.items() if name in body)
     if named:

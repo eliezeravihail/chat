@@ -38,8 +38,8 @@
 #      the helpers it names, replies start with the helper's name, and each
 #      sees what the other said. Who a message is for: @כולם = both; a reply
 #      to a helper or to a message that went to one = that helper; the rest
-#      is read in context by a router model (Groq gpt-oss-120b, then the
-#      bot's DeepSeek; names decide if both fail). Every group message must
+#      is read in context by a free router model (Groq gpt-oss-120b); if it
+#      fails or takes over a second, names decide. Every group message must
 #      reach the router: set whatsapp.require_mention: false.
 # =====================================================================
 set -euo pipefail
@@ -576,6 +576,14 @@ _answer = []
 assert _to("@123", tagged=True) == ["aharon"] and _to("תודה") == []
 _answer = None                                            # no router answered: names decide
 assert _to("יוסף ואהרון?") == ["yosef", "aharon"] and _to("תודה") == []
+_answer = ["aharon"]
+def _slow(ctx, cur, tagged):
+    time.sleep(G.ROUTER_DEADLINE + 0.5)
+    return _answer, "slow"
+G._classify = _slow                                       # too slow: names decide
+import time
+assert _to("יוסף, מה דעתך?") == ["yosef"] and _to("תודה") == []
+G._classify = _fake
 assert not G.mentions_all({"body": "כולם פה?"})
 _src = _Src(platform=_Pf.WHATSAPP, chat_id="g@g.us", chat_type="group", user_id="u", user_name="רות")
 from gateway.platforms.base import MessageEvent as _ME

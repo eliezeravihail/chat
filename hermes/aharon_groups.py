@@ -10,9 +10,9 @@ require_mention: false so every message reaches route()):
 - route() decides who a message is for. Certain cases are rules: a tag of
   everyone (@כולם) goes to both; a reply to a helper's message, or to a
   message that went to a helper, goes to that helper. Everything else is
-  read in context by a small router model (Groq, then the bot's own model),
-  which answers aharon / yosef / both / none, and none when unsure. If both
-  router models fail, names in the message decide, as before.
+  read in context by a free router model (Groq), which answers aharon /
+  yosef / both / none, and none when unsure. If it fails or takes more than
+  ROUTER_DEADLINE (1 second), names in the message decide, as before.
 - A message reaches the helpers it is for; the others, and both when it is
   for nobody, get it as observed context.
 - after_reply(): a reply starts with the helper's name (both write from the
@@ -73,13 +73,13 @@ ROUTER_PROMPT = (
     "When unsure, answer none.\n"
     'Reply with JSON only: {"to": ["aharon"] | ["yosef"] | ["aharon","yosef"] | []}'
 )
-ROUTERS = (  # tried in order; the first that answers decides
+ROUTERS = (  # tried in order; the first that answers decides. Free only.
     # gpt-oss reasons before it answers: keep that short, and leave it room
-    ("groq", "https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", "openai/gpt-oss-120b", 8,
+    ("groq", "https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", "openai/gpt-oss-120b", 2,
      {"reasoning_effort": "low"}),
-    ("openrouter", "https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY", "deepseek/deepseek-v4.1-flash", 12,
-     {}),
 )
+# The router gets this long, in seconds; after that, names decide (by_names).
+ROUTER_DEADLINE = 1.0
 CONTEXT_LINES = 12
 
 _recent = {}               # chat_id -> deque of "[name] text"
@@ -252,7 +252,11 @@ async def addressed(adapter, data):
     tagged = adapter._message_mentions_bot(data)
     context = list(_recent.get(chat_id, ()))
     current = f"[{_who(data)}] {_text(data)}"
-    slugs, how = await asyncio.to_thread(_classify, context, current, tagged)
+    try:
+        slugs, how = await asyncio.wait_for(
+            asyncio.to_thread(_classify, context, current, tagged), ROUTER_DEADLINE)
+    except asyncio.TimeoutError:
+        slugs, how = None, "router too slow"
     if slugs is None:
         return by_names(adapter, data), f"names ({how})"
     if tagged and not slugs:

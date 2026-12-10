@@ -15,13 +15,12 @@ Three things, all idempotent and non-destructive:
    per-platform allowlist. This does NOT remove conversation continuity — the
    ongoing transcript is part of the session, not the ``memory`` toolset.
 
-2. GROUPS — the built-in WhatsApp ``group_policy`` defaults to "pairing", which
-   makes the bot IGNORE group messages until a group is approved (that is why it
-   stays silent in a group). We set it to "open" so groups are processed, keep
-   ``require_mention`` on so the bot replies only when addressed (native
-   @mention, a reply to it, or the name pattern), and add "אהרון" as a name
-   pattern. Only defaults are filled in — an existing explicit value (e.g. a
-   later switch to "allowlist") is respected, never overwritten.
+2. GROUPS — never ``group_policy: open``: it stops the gateway from starting
+   unless the bot answers everyone. If found, it is removed with the mention
+   keys that went with it. Groups are answered with ``group_policy: allowlist``
+   + the group JIDs in ``group_allow_from``, ``require_mention: true`` and
+   ``mention_patterns: ["אהרון"]`` (see patch 9 in patch-hermes.sh). That
+   setting is per machine and is kept as is.
 
 3. VOICE NOTES — fills in ``stt`` defaults (provider groq, Hebrew, full
    whisper-large-v3, transcripts echoed back to the chat) so inbound WhatsApp
@@ -98,18 +97,19 @@ def main() -> int:
     agent["disabled_toolsets"] = disabled
     data["agent"] = agent
 
-    # --- 2. WhatsApp group settings — REMOVE the group-response keys.
-    # `group_policy: open` makes Hermes REFUSE TO START unless WHATSAPP_ALLOW_ALL_USERS
-    # is enabled (which would answer everyone — unsafe). That crash-loops the gateway
-    # and takes the whole bot offline. So strip the keys we previously set here, back
-    # to stock, so the gateway starts and DMs work. Group responses, if wanted, need
-    # `group_policy: allowlist` + a specific group JID — never 'open'.
+    # --- 2. WhatsApp group settings — never `group_policy: open`.
+    # `open` makes Hermes REFUSE TO START unless WHATSAPP_ALLOW_ALL_USERS is
+    # enabled (which would answer everyone — unsafe). That crash-loops the gateway
+    # and takes the whole bot offline. So drop `open`, and the mention keys that
+    # only went with it. `allowlist` + specific group JIDs in group_allow_from is
+    # the supported way to answer in groups (see patch 9) and is kept as is.
     wa = data.get("whatsapp")
     if isinstance(wa, dict):
-        for k in ("group_policy", "require_mention", "mention_patterns"):
-            if k in wa:
-                del wa[k]
-                changed = True
+        if str(wa.get("group_policy", "")).lower() == "open":
+            for k in ("group_policy", "require_mention", "mention_patterns"):
+                if k in wa:
+                    del wa[k]
+                    changed = True
         if wa:
             data["whatsapp"] = wa
         elif "whatsapp" in data:
@@ -153,7 +153,7 @@ def main() -> int:
     if not changed:
         print(
             f"config already correct — disabled_toolsets = {disabled}; "
-            f"no whatsapp group keys; memory/user_profile disabled; "
+            f"no whatsapp group_policy open; memory/user_profile disabled; "
             f"stt provider = {stt.get('provider')}"
         )
         return 0
@@ -167,7 +167,7 @@ def main() -> int:
 
     print(
         f"config updated — disabled_toolsets = {disabled}; "
-        f"removed whatsapp group keys (were breaking gateway startup); "
+        f"no whatsapp group_policy open (it breaks gateway startup); "
         f"memory.memory_enabled/user_profile_enabled = false; "
         f"stt provider = {stt.get('provider')}"
     )

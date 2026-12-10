@@ -30,6 +30,10 @@
 #      a PDF itself; DeepSeek returned nothing and the fallback models answered
 #      with garbage. Now PDF/DOCX text is inlined (Hebrew order fixed), and a
 #      document that can't be read gets an automatic reply, never the model.
+#   9. WhatsApp groups (aharon_groups.py): in a group allowed by
+#      whatsapp.group_allow_from, every member can address the bot (tag, reply
+#      or "אהרון"), and the messages not addressed to it are kept as context
+#      for the next time it is addressed (stock Hermes drops them).
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -366,6 +370,78 @@ patch(
     "Aharon: no fallback notice",
 )
 
+# 9. WhatsApp groups (aharon_groups.py): follow the whole group, answer when
+# addressed. Unaddressed messages in an allowed group are stored as observed
+# context; addressed ones get the sender's name; every member of an allowed
+# group passes the bridge's sender allowlist.
+shutil.copy(pathlib.Path(sys.argv[2]) / "aharon_groups.py", sp / "gateway" / "aharon_groups.py")
+WA = "plugins/platforms/whatsapp/adapter.py"
+patch(
+    WA,
+    "            if not self._should_process_message(data):\n"
+    "                return None\n",
+    "            if not self._should_process_message(data):\n"
+    "                # Aharon: group observe\n"
+    "                from gateway import aharon_groups\n"
+    "                aharon_groups.observe(self, data)\n"
+    "                return None\n",
+    "Aharon: group observe",
+)
+patch(
+    WA,
+    "            return MessageEvent(\n"
+    "                text=body,\n",
+    "            # Aharon: group attribution\n"
+    "            from gateway import aharon_groups\n"
+    "            body, _group_prompt = aharon_groups.attribute(data, body)\n"
+    "            return MessageEvent(\n"
+    "                channel_prompt=_group_prompt,\n"
+    "                text=body,\n",
+    "Aharon: group attribution",
+)
+patch(
+    WA,
+    '            bridge_env["HERMES_DOCUMENT_CACHE_DIR"] = str(_get_doc_dir())\n',
+    '            bridge_env["HERMES_DOCUMENT_CACHE_DIR"] = str(_get_doc_dir())\n'
+    "            # Aharon: open groups env\n"
+    '            bridge_env["AHARON_OPEN_GROUPS"] = (\n'
+    '                ",".join(sorted(self._group_allow_from)) if self._group_policy == "allowlist" else ""\n'
+    "            )\n",
+    "Aharon: open groups env",
+)
+B = "scripts/whatsapp-bridge/bridge.js"
+patch(
+    B,
+    "const ALLOWED_USERS = parseAllowedUsers(process.env.WHATSAPP_ALLOWED_USERS || '');\n",
+    "const ALLOWED_USERS = parseAllowedUsers(process.env.WHATSAPP_ALLOWED_USERS || '');\n"
+    "// Aharon: open groups list — every member of these groups passes the sender allowlist\n"
+    "const AHARON_OPEN_GROUPS = new Set((process.env.AHARON_OPEN_GROUPS || '').split(',').map((s) => s.trim()).filter(Boolean));\n",
+    "Aharon: open groups list",
+)
+patch(
+    B,
+    "        if (WHATSAPP_DM_POLICY !== 'pairing' && !matchesAllowedUser(senderId, ALLOWED_USERS, SESSION_DIR)) {\n",
+    "        // Aharon: open group senders\n"
+    "        if (WHATSAPP_DM_POLICY !== 'pairing' && !(isGroup && AHARON_OPEN_GROUPS.has(chatId)) && !matchesAllowedUser(senderId, ALLOWED_USERS, SESSION_DIR)) {\n",
+    "Aharon: open group senders",
+)
+patch(
+    "gateway/run.py",
+    "    return bool(channel_prompt and _TELEGRAM_OBSERVED_CONTEXT_PROMPT_MARKER in channel_prompt)\n",
+    "    # Aharon: whatsapp observed context\n"
+    '    if channel_prompt and "observed WhatsApp group context" in channel_prompt:\n'
+    "        return True\n"
+    "    return bool(channel_prompt and _TELEGRAM_OBSERVED_CONTEXT_PROMPT_MARKER in channel_prompt)\n",
+    "Aharon: whatsapp observed context",
+)
+patch(
+    "gateway/run.py",
+    '_OBSERVED_GROUP_CONTEXT_HEADER = "[Observed Telegram group context - context only, not requests]"\n',
+    "# Aharon: neutral observed header (also used for WhatsApp groups)\n"
+    '_OBSERVED_GROUP_CONTEXT_HEADER = "[Observed group context - context only, not requests]"\n',
+    "Aharon: neutral observed header",
+)
+
 sys.path.insert(0, str(sp))
 import os, tempfile
 from gateway import aharon_souls as A
@@ -400,6 +476,24 @@ assert D.unreadable_reply(_Ev, lambda i: False) is None
 _Ev.media_urls = [str(_tmp / "b.pdf"), str(_tmp / "c.xlsx")]; _Ev.media_types = ["application/pdf", ""]
 assert D.unreadable_reply(_Ev, lambda i: False) == D.UNREADABLE_REPLY
 assert D.unreadable_reply(_Ev, lambda i: True) is None
+from gateway import aharon_groups as G
+from gateway.run import _uses_telegram_observed_group_context as _obs
+_b, _p = G.attribute({"isGroup": True, "senderName": "דני"}, "אהרון, מה דעתך?")
+assert _b == "[דני]\nאהרון, מה דעתך?" and _obs(_p)
+assert G.attribute({"isGroup": False}, "שלום") == ("שלום", None)
+assert G.attribute({"isGroup": True}, "/יוסף") == ("/יוסף", None)
+class _St:
+    rows = []
+    def get_or_create_session(self, src): return type("E", (), {"session_id": "s"})
+    def append_to_transcript(self, sid, row): self.rows.append(row)
+class _Ad:
+    _session_store = _St()
+    def _is_group_allowed(self, c): return c == "g@g.us"
+    def build_source(self, **kw): return kw
+G.observe(_Ad(), {"isGroup": True, "chatId": "g@g.us", "senderName": "רות", "body": "בוקר טוב"})
+G.observe(_Ad(), {"isGroup": True, "chatId": "x@g.us", "senderName": "רות", "body": "לא נשמר"})
+G.observe(_Ad(), {"isGroup": True, "chatId": "g@g.us", "fromMe": True, "body": "לא נשמר"})
+assert [r["content"] for r in _St.rows] == ["[רות]\nבוקר טוב"] and _St.rows[0]["observed"]
 print("    self-test ok")
 PYEOF
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

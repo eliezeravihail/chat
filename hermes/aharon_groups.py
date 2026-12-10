@@ -217,11 +217,32 @@ def mentions_all(data):
     return any(tag in body for tag in ALL_TAGS)
 
 
+def _bare(jid):
+    """'972…:19@s.whatsapp.net' / '270…@lid' -> the number alone."""
+    return re.split(r"[:@]", str(jid or "").strip(), maxsplit=1)[0]
+
+
+def _bot_numbers(data):
+    return {n for n in (_bare(b) for b in data.get("botIds") or []) if n}
+
+
+# The stock checks (_message_is_reply_to_bot / _message_mentions_bot) never
+# match: the bridge turns the bot's own "num:19@lid" into "num@19@lid", while a
+# quoted or tagged participant arrives as "num@lid". Compare numbers instead.
+def replies_to_helper(data):
+    quoted = _bare(data.get("quotedParticipant"))
+    return bool(quoted) and quoted in _bot_numbers(data)
+
+
+def tags_helper(data):
+    return bool(_bot_numbers(data) & {_bare(m) for m in data.get("mentionedIds") or []})
+
+
 def by_rule(adapter, data):
     """The helpers a message is certainly for, or None when it needs reading."""
     if mentions_all(data):
         return list(HELPERS)
-    if adapter._message_is_reply_to_bot(data):
+    if replies_to_helper(data):
         quoted = str(data.get("quotedText") or "").lstrip()
         for slug, name in HELPERS.items():
             if quoted.startswith(name + ":"):
@@ -238,7 +259,7 @@ def by_names(adapter, data):
     named = sorted((body.find(name), slug) for slug, name in HELPERS.items() if name in body)
     if named:
         return [slug for _, slug in named]
-    if adapter._message_is_reply_to_bot(data) or adapter._message_mentions_bot(data):
+    if replies_to_helper(data) or tags_helper(data):
         return ["aharon"]
     return []
 
@@ -249,7 +270,7 @@ async def addressed(adapter, data):
     if ruled is not None:
         return ruled, "rule"
     chat_id = str(data.get("chatId") or "")
-    tagged = adapter._message_mentions_bot(data)
+    tagged = tags_helper(data)
     context = list(_recent.get(chat_id, ()))
     current = f"[{_who(data)}] {_text(data)}"
     try:

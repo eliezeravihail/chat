@@ -567,13 +567,17 @@ def _fake(ctx, cur, tagged):
     _seen.append(list(ctx))
     return _answer, "fake"
 G._classify = _fake
-def _to(body, **kw): return _aio.run(G.addressed(_Ad2(), dict(body=body, chatId="g@g.us", **kw)))[0]
+# the bot's own ids arrive as the bridge mangles them ("num:19@lid" -> "num@19@lid")
+_BOT = ["972111@19@s.whatsapp.net", "270222@19@lid"]
+def _to(body, **kw): return _aio.run(G.addressed(_Ad2(), dict(body=body, chatId="g@g.us", botIds=_BOT, **kw)))[0]
 _answer = ["yosef"]
 assert _to("אתה בעצם של אהרון?") == ["yosef"]            # the router reads it, not the name
-assert _to("נו?", quotedText="אהרון:\nכן") == ["aharon"]  # reply to a helper: rule
+_answer = []                                              # replies are rules, the router isn't asked
+assert _to("", quotedParticipant="270222@lid", quotedText="יוסף:\nכן", mediaType="ptt") == ["yosef"]
+assert _to("נו?", quotedParticipant="270222@lid", quotedText="אהרון:\nכן") == ["aharon"]
+assert _to("נו?", quotedParticipant="555@lid", quotedText="אהרון:\nכן") == []  # quoting a person
 assert _to("@כולם מה נשמע?") == ["aharon", "yosef"] and _to("נו", mentionsAll=True) == ["aharon", "yosef"]
-_answer = []
-assert _to("@123", tagged=True) == ["aharon"] and _to("תודה") == []
+assert _to("@123", mentionedIds=["270222@lid"]) == ["aharon"] and _to("תודה") == []
 _answer = None                                            # no router answered: names decide
 assert _to("יוסף ואהרון?") == ["yosef", "aharon"] and _to("תודה") == []
 _answer = ["aharon"]

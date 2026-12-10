@@ -1,7 +1,8 @@
 """Two helpers in one chat: Aharon and Yosef.
 
 Each chat picks its helper with /אהרון or /יוסף. The history stays the same;
-only the SOUL (system prompt) changes. Aharon uses ~/.hermes/SOUL.md as
+only the SOUL (system prompt) changes. In a group both live at once, each in
+its own session, and the session key says who (see aharon_groups.py). Aharon uses ~/.hermes/SOUL.md as
 before; Yosef uses ~/.hermes/souls/yosef.md. A new chat starts with Aharon.
 
 Privacy: the choice is stored under a hash of the chat key, and the log
@@ -37,8 +38,16 @@ def _load():
         return {}
 
 
+def _group_slug(session_key):
+    """In a group each helper has its own session (see aharon_groups): the key says who."""
+    k = str(session_key)
+    if ":group:" not in k:
+        return None
+    return "yosef" if k.endswith(":yosef") else "aharon"
+
+
 def choice(session_key):
-    return _load().get(_key(session_key), DEFAULT)
+    return _group_slug(session_key) or _load().get(_key(session_key), DEFAULT)
 
 
 def _set_choice(session_key, slug):
@@ -69,6 +78,8 @@ def maybe_switch(text, session_key):
         return None
     if slug != "aharon" and not (_home() / "souls" / f"{slug}.md").exists():
         return None
+    if _group_slug(session_key):
+        return "בקבוצה כל אחד עונה כשפונים אליו בשם: " + " או ".join(SOULS) + "."
     _set_choice(session_key, slug)
     return f"מעכשיו מדבר איתך {name}."
 

@@ -32,8 +32,11 @@
 #      document that can't be read gets an automatic reply, never the model.
 #   9. WhatsApp groups (aharon_groups.py): in a group allowed by
 #      whatsapp.group_allow_from, every member can address the bot (tag, reply
-#      or "אהרון"), and the messages not addressed to it are kept as context
-#      for the next time it is addressed (stock Hermes drops them).
+#      or name), and the messages not addressed to it are kept as context
+#      for the next time it is addressed (stock Hermes drops them). Aharon
+#      and Yosef both live there, each in its own session: a message goes to
+#      the helpers it names, replies start with the helper's name, and each
+#      sees what the other said. Needs mention_patterns ["אהרון", "יוסף"].
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -409,6 +412,28 @@ patch(
     "            )\n",
     "Aharon: open groups env",
 )
+patch(
+    WA,
+    "                            event = await self._build_message_event(msg_data)\n"
+    "                            if event:\n",
+    "                            event = await self._build_message_event(msg_data)\n"
+    "                            # Aharon: two helpers in groups - one event per helper addressed\n"
+    "                            from gateway import aharon_groups\n"
+    "                            for event in aharon_groups.route(self, msg_data, event):\n",
+    "Aharon: two helpers in groups",
+)
+patch(
+    "gateway/run.py",
+    "                response = _sanitize_gateway_final_response(source.platform, response)\n",
+    "                response = _sanitize_gateway_final_response(source.platform, response)\n"
+    "                # Aharon: group helper label\n"
+    "                try:\n"
+    "                    from gateway import aharon_groups\n"
+    "                    response = aharon_groups.after_reply(self, source, response)\n"
+    "                except Exception:\n"
+    "                    logger.debug('group helper label failed', exc_info=True)\n",
+    "Aharon: group helper label",
+)
 B = "scripts/whatsapp-bridge/bridge.js"
 patch(
     B,
@@ -486,14 +511,37 @@ class _St:
     rows = []
     def get_or_create_session(self, src): return type("E", (), {"session_id": "s"})
     def append_to_transcript(self, sid, row): self.rows.append(row)
+from gateway.session import SessionSource as _Src, build_session_key as _bsk
+from gateway.config import Platform as _Pf
 class _Ad:
     _session_store = _St()
     def _is_group_allowed(self, c): return c == "g@g.us"
-    def build_source(self, **kw): return kw
+    def build_source(self, **kw): return _Src(platform=_Pf.WHATSAPP, **kw)
 G.observe(_Ad(), {"isGroup": True, "chatId": "g@g.us", "senderName": "רות", "body": "בוקר טוב"})
 G.observe(_Ad(), {"isGroup": True, "chatId": "x@g.us", "senderName": "רות", "body": "לא נשמר"})
 G.observe(_Ad(), {"isGroup": True, "chatId": "g@g.us", "fromMe": True, "body": "לא נשמר"})
-assert [r["content"] for r in _St.rows] == ["[רות]\nבוקר טוב"] and _St.rows[0]["observed"]
+assert [r["content"] for r in _St.rows] == ["[רות]\nבוקר טוב"] * 2 and _St.rows[0]["observed"]
+# two helpers: who is addressed, one event each, the other observes
+class _Ad2(_Ad):
+    def _message_is_reply_to_bot(self, d): return bool(d.get("quotedText"))
+def _to(body, **kw): return G.addressed(_Ad2(), dict(body=body, **kw))
+assert _to("אהרון, מה שלומך?") == ["aharon"] and _to("ויוסף?") == ["yosef"]
+assert _to("יוסף ואהרון, מה דעתכם?") == ["yosef", "aharon"]
+assert _to("נו?", quotedText="יוסף:\nכן") == ["yosef"] and _to("@123") == ["aharon"]
+_src = _Src(platform=_Pf.WHATSAPP, chat_id="g@g.us", chat_type="group", user_id="u", user_name="רות")
+from gateway.platforms.base import MessageEvent as _ME
+_ev = _ME(text="[רות]\nיוסף?", source=_src)
+_St.rows.clear()
+_out = G.route(_Ad2(), {"isGroup": True, "chatId": "g@g.us", "senderName": "רות", "body": "יוסף?"}, _ev)
+assert [e.source.thread_id for e in _out] == ["yosef"] and len(_St.rows) == 1
+assert G.route(_Ad2(), {"isGroup": True, "chatId": "g@g.us", "body": "/יוסף"}, _ev) == [_ev]
+_ka, _ky = _bsk(_src, group_sessions_per_user=False), _bsk(_out[0].source, group_sessions_per_user=False)
+assert _ka != _ky and A._group_slug(_ka) == "aharon" and A._group_slug(_ky) == "yosef"
+assert A._group_slug("agent:main:whatsapp:dm:972") is None and "בקבוצה" in A.maybe_switch("/יוסף", _ka)
+class _Run: session_store = _St()
+_St.rows.clear()
+assert G.after_reply(_Run(), _out[0].source, "שלום") == "יוסף:\nשלום" and _St.rows[0]["content"] == "[יוסף]\nשלום"
+assert G.after_reply(_Run(), _Src(platform=_Pf.WHATSAPP, chat_id="972", chat_type="dm"), "שלום") == "שלום"
 print("    self-test ok")
 PYEOF
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

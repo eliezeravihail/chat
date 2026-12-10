@@ -8,9 +8,10 @@ require_mention: false so every message reaches route()):
   which gives it a separate session key, history and cached agent, so both
   can answer at the same time. aharon_souls picks the SOUL from the key.
 - route() decides who a message is for. Certain cases are rules: a tag of
-  everyone (@כולם) goes to both; a reply to a helper's message, or to a
-  message that went to a helper, goes to that helper. Everything else is
-  read in context by a free router model (Groq), which answers aharon /
+  everyone (@כולם) goes to both; a reply to a helper's message goes to that
+  helper. Everything else, a reply to a person's message included (it is
+  usually talk with that person), is read in context, with the quoted
+  message, by a free router model (Groq), which answers aharon /
   yosef / both / none, and none when unsure. If it fails or takes more than
   ROUTER_DEADLINE (1 second), names in the message decide, as before.
 - A message reaches the helpers it is for; the others, and both when it is
@@ -27,7 +28,7 @@ Privacy: the router sees only the recent lines of this group, kept in memory
 (lost on restart). ~/.hermes/logs/router.log records only time, decision,
 how it was made and the latency, never the text.
 """
-from collections import OrderedDict, deque
+from collections import deque
 from datetime import datetime, timezone
 import asyncio
 import dataclasses
@@ -69,7 +70,8 @@ ROUTER_PROMPT = (
     "right after that helper spoke, or by continuing a conversation with them).\n"
     "- both: it speaks to both helpers.\n"
     "- none: it is people talking among themselves, or it only talks ABOUT a helper. "
-    "A name in the third person is not addressing.\n"
+    "A name in the third person is not addressing. A reply to a person's message "
+    "is talk with that person unless it clearly speaks to a helper.\n"
     "When unsure, answer none.\n"
     'Reply with JSON only: {"to": ["aharon"] | ["yosef"] | ["aharon","yosef"] | []}'
 )
@@ -83,19 +85,12 @@ ROUTER_DEADLINE = 1.0
 CONTEXT_LINES = 12
 
 _recent = {}               # chat_id -> deque of "[name] text"
-_routed = OrderedDict()    # message_id -> slugs it went to (for reply chains)
 
 
 def _remember_line(chat_id, line):
     _recent.setdefault(chat_id, deque(maxlen=CONTEXT_LINES)).append(line[:400])
 
 
-def _remember_route(message_id, slugs):
-    if not message_id:
-        return
-    _routed[str(message_id)] = list(slugs)
-    while len(_routed) > 500:
-        _routed.popitem(last=False)
 
 
 def _ask(url, key, model, timeout, extra, context, current, tagged):
@@ -247,9 +242,8 @@ def by_rule(adapter, data):
         for slug, name in HELPERS.items():
             if quoted.startswith(name + ":"):
                 return [slug]
-    earlier = _routed.get(str(data.get("quotedMessageId") or ""))
-    if earlier:
-        return list(earlier)
+    # A reply to a person's message is not a rule, even when that message was
+    # for a helper: it is usually talk with that person. The router reads it.
     return None
 
 
@@ -273,6 +267,10 @@ async def addressed(adapter, data):
     tagged = tags_helper(data)
     context = list(_recent.get(chat_id, ()))
     current = f"[{_who(data)}] {_text(data)}"
+    quoted = str(data.get("quotedText") or "").strip()
+    if quoted:
+        author = "a helper's" if replies_to_helper(data) else "a person's"
+        current += f"\n(This is a reply to {author} message: «{quoted[:200]}»)"
     try:
         slugs, how = await asyncio.wait_for(
             asyncio.to_thread(_classify, context, current, tagged), ROUTER_DEADLINE)
@@ -321,7 +319,6 @@ async def route(adapter, data, event):
         _log(targets, how, time.time() - started)
         text = _text(data)
         _remember_line(str(data.get("chatId") or ""), f"[{_who(data)}] {text}")
-        _remember_route(data.get("messageId"), targets)
         store = getattr(adapter, "_session_store", None)
         if store and text:
             for slug in HELPERS:

@@ -37,7 +37,7 @@
 #      and Yosef both live there, each in its own session: a message goes to
 #      the helpers it names, replies start with the helper's name, and each
 #      sees what the other said. Who a message is for: @כולם = both; a reply
-#      to a helper or to a message that went to one = that helper; the rest
+#      to a helper's message = that helper; the rest, replies to people too,
 #      is read in context by a free router model (Groq gpt-oss-120b); if it
 #      fails or takes over a second, names decide. Every group message must
 #      reach the router: set whatsapp.require_mention: false.
@@ -597,7 +597,12 @@ _answer = ["yosef"]
 _out = _aio.run(G.route(_Ad2(), {"isGroup": True, "chatId": "g@g.us", "senderName": "רות", "body": "מה אתה אומר?", "messageId": "m1"}, _ev))
 assert [e.source.thread_id for e in _out] == ["yosef"] and len(_St.rows) == 1
 _answer = []
-assert _to("ועוד משהו", quotedMessageId="m1") == ["yosef"]  # reply to a message that went to Yosef
+assert _to("ועוד משהו", quotedMessageId="m1", quotedText="מה אתה אומר?") == []  # reply to a person: the router reads it
+_seen_cur = []
+G._classify = lambda ctx, cur, tagged: (_seen_cur.append(cur) or ([], "fake"))
+_to("כן", quotedParticipant="555@lid", quotedText="מה אתה אומר?")
+assert "a person's message: «מה אתה אומר?»" in _seen_cur[-1]   # the router sees what was quoted
+G._classify = _fake
 _to("שאלה אחרת")
 assert "[רות] מה אתה אומר?" in _seen[-1]                     # the router sees the conversation
 assert _aio.run(G.route(_Ad2(), {"isGroup": True, "chatId": "g@g.us", "body": "/יוסף"}, _ev)) == [_ev]

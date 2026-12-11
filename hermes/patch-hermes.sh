@@ -41,6 +41,9 @@
 #      is read in context by a free router model (Groq gpt-oss-120b); if it
 #      fails or takes over a second, names decide. Every group message must
 #      reach the router: set whatsapp.require_mention: false.
+#  10. The WhatsApp bridge scanned all lid-mapping files at startup into an
+#      unused map; with ~60,000 of them it missed the 15s startup limit and
+#      the bot stayed offline. The scan is removed; the files are untouched.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -161,6 +164,23 @@ patch(
     "  } catch {}\n"
     "  if (!version) ({ version } = await fetchLatestBaileysVersion());\n",
     "Aharon: live WhatsApp Web version",
+)
+
+# The bridge read every lid-mapping file at startup and again on every
+# creds.update, into a map nothing uses. With tens of thousands of files that
+# blocks it past the adapter's 15s startup limit, so WhatsApp never connects.
+patch(
+    "scripts/whatsapp-bridge/bridge.js",
+    "let lidToPhone = buildLidMap();\n",
+    "// Aharon: no lid map scan at startup (unused, and slow with many files)\n",
+    "Aharon: no lid map scan at startup",
+)
+patch(
+    "scripts/whatsapp-bridge/bridge.js",
+    "  sock.ev.on('creds.update', () => { saveCreds(); lidToPhone = buildLidMap(); });\n",
+    "  // Aharon: no lid map scan on creds.update\n"
+    "  sock.ev.on('creds.update', () => { saveCreds(); });\n",
+    "Aharon: no lid map scan on creds.update",
 )
 
 # An ongoing chat reuses the system prompt stored with the session, so a new

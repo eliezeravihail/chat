@@ -528,7 +528,7 @@ os.environ["HERMES_HOME"] = tempfile.mkdtemp()
 (pathlib.Path(os.environ["HERMES_HOME"]) / "souls").mkdir()
 (pathlib.Path(os.environ["HERMES_HOME"]) / "souls" / "yosef.md").write_text("# יוסף", encoding="utf-8")
 class _Ag: _gateway_session_key = "k"
-assert A.soul_for(_Ag) is None
+assert A.soul_for(_Ag) == "# יוסף"  # a new chat starts with Yosef
 assert A.maybe_switch("/יוסף", "k") and A.soul_for(_Ag) == "# יוסף"
 assert A.maybe_switch("/אהרון", "k") and A.soul_for(_Ag) is None
 assert A.maybe_switch("שלום", "k") is None and A.maybe_switch("/עזרה", "k") is None

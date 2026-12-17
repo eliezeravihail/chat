@@ -3,7 +3,7 @@
 Each chat picks its helper with /אהרון or /יוסף. The history stays the same;
 only the SOUL (system prompt) changes. In a group both live at once, each in
 its own session, and the session key says who (see aharon_groups.py). Aharon uses ~/.hermes/SOUL.md as
-before; Yosef uses ~/.hermes/souls/yosef.md. A new chat starts with Aharon.
+before; Yosef uses ~/.hermes/souls/yosef.md. A new chat starts with Yosef.
 
 Privacy: the choice is stored under a hash of the chat key, and the log
 (~/.hermes/logs/souls.log) records only time, hashed chat and helper name.
@@ -16,7 +16,7 @@ import time
 
 # command word -> slug. "aharon" means the regular SOUL.md.
 SOULS = {"אהרון": "aharon", "יוסף": "yosef"}
-DEFAULT = "aharon"
+DEFAULT = "yosef"
 
 
 def _home():

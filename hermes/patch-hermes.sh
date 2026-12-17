@@ -677,6 +677,23 @@ class _Run: session_store = _St()
 _St.rows.clear()
 assert G.after_reply(_Run(), _out[0].source, "שלום") == "יוסף:\nשלום" and _St.rows[0]["content"] == "[יוסף]\nשלום"
 assert G.after_reply(_Run(), _Src(platform=_Pf.WHATSAPP, chat_id="972", chat_type="dm"), "שלום") == "שלום"
+# whoever a helper just answered is answering it, without "reply"
+_sg = _Src(platform=_Pf.WHATSAPP, chat_id="g@g.us", chat_type="group", user_id="u", user_name="רות")
+def _say(body, sender="111@lid", **kw):
+    d = dict(isGroup=True, chatId="g@g.us", senderId=sender, senderName="רות", body=body, botIds=_BOT, **kw)
+    return [G._slug_of(e.source) for e in _aio.run(G.route(_Ad2(), d, _ev))]
+G._turn.clear(); G._classify = lambda ctx, cur, tagged: (["yosef"], "fake")
+assert _say("יוסף, קשה לי") == ["yosef"]
+G.after_reply(_Run(), G._as(_sg, "yosef"), "מה קרה?")
+G._classify = lambda ctx, cur, tagged: ([], "fake")
+assert _say("לא יודע") == ["yosef"] and _say("ועוד משהו") == ["yosef"] and _say("", mediaType="ptt") == ["yosef"]
+assert _say("אהרון?") == [] and _say("נכון", quotedParticipant="555@lid", quotedText="היי") == []
+assert _say("מה אתה אומר", mentionedIds=["555@lid"]) == [] and _say("כן") == ["yosef"]
+assert _say("גם אני", sender="222@lid") == [] and _say("טוב") == []   # someone else spoke: the router reads
+G.after_reply(_Run(), G._as(_sg, "yosef"), "מה קרה?")
+G._turn["g@g.us"] = ("yosef", "111", time.time() - G.TURN_SECONDS - 1)
+assert _say("בוקר טוב") == []
+G._classify = G.classify
 print("    self-test ok")
 PYEOF
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

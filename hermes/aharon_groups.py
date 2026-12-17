@@ -9,7 +9,9 @@ require_mention: false so every message reaches route()):
   can answer at the same time. aharon_souls picks the SOUL from the key.
 - route() decides who a message is for. Certain cases are rules: a tag of
   everyone (@כולם) goes to both; a reply to a helper's message goes to that
-  helper, unless it names the other one. Everything else, a reply to a person's message included (it is
+  helper, unless it names the other one; and what the person a helper just
+  answered writes next goes to that helper, with no need to use "reply"
+  (in_conversation). Everything else, a reply to a person's message included (it is
   usually talk with that person), is read in context, with the quoted
   message, by a free router model (Groq), which answers aharon /
   yosef / both / none, and none when unsure. If it fails or takes more than
@@ -86,6 +88,12 @@ ROUTER_DEADLINE = 1.0
 CONTEXT_LINES = 12
 
 _recent = {}               # chat_id -> deque of "[name] text"
+
+# Whoever a helper just answered is in conversation with it: the next message
+# is the answer, until someone else speaks or this long passes (seconds).
+TURN_SECONDS = 30 * 60
+_asked = {}                # (chat_id, slug) -> sender the helper is answering
+_turn = {}                 # chat_id -> (slug, sender, time of the helper's reply)
 
 
 def _remember_line(chat_id, line):
@@ -234,6 +242,25 @@ def tags_helper(data):
     return bool(_bot_numbers(data) & {_bare(m) for m in data.get("mentionedIds") or []})
 
 
+def in_conversation(data):
+    """The helper that just answered this sender, or None."""
+    chat_id = str(data.get("chatId") or "")
+    slug, sender, at = _turn.get(chat_id) or (None, None, 0)
+    if not slug:
+        return None
+    if sender != _bare(data.get("senderId")) or time.time() - at > TURN_SECONDS:
+        _turn.pop(chat_id, None)
+        return None
+    body = str(data.get("body") or "")
+    if any(name in body for s, name in HELPERS.items() if s != slug):
+        return None
+    if data.get("quotedParticipant") and not replies_to_helper(data):
+        return None                                  # a reply to a person
+    if {_bare(m) for m in data.get("mentionedIds") or []} - _bot_numbers(data):
+        return None                                  # tags a person
+    return slug
+
+
 def by_rule(adapter, data):
     """The helpers a message is certainly for, or None when it needs reading."""
     if mentions_all(data):
@@ -247,6 +274,9 @@ def by_rule(adapter, data):
                 if any(n in body for s, n in HELPERS.items() if s != slug):
                     return None
                 return [slug]
+    slug = in_conversation(data)
+    if slug:
+        return [slug]
     # A reply to a person's message is not a rule, even when that message was
     # for a helper: it is usually talk with that person. The router reads it.
     return None
@@ -322,6 +352,8 @@ async def route(adapter, data, event):
         started = time.time()
         targets, how = await addressed(adapter, data)
         _log(targets, how, time.time() - started)
+        for slug in targets:
+            _asked[(str(data.get("chatId") or ""), slug)] = _bare(data.get("senderId"))
         text = _text(data)
         _remember_line(str(data.get("chatId") or ""), f"[{_who(data)}] {text}")
         store = getattr(adapter, "_session_store", None)
@@ -343,6 +375,7 @@ async def reset_others(runner, event):
     if getattr(getattr(source, "platform", None), "value", None) != "whatsapp":
         return
     _recent.pop(str(source.chat_id), None)
+    _turn.pop(str(source.chat_id), None)
     for slug in HELPERS:
         if slug != "aharon":
             await runner._handle_reset_command(
@@ -358,6 +391,9 @@ def after_reply(runner, source, response):
     slug = _slug_of(source)
     name = HELPERS[slug]
     _remember_line(str(source.chat_id), f"[{name}] {response}")
+    asked = _asked.get((str(source.chat_id), slug))
+    if asked:
+        _turn[str(source.chat_id)] = (slug, asked, time.time())
     try:
         store = getattr(runner, "session_store", None)
         if store:

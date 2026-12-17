@@ -9,7 +9,7 @@ require_mention: false so every message reaches route()):
   can answer at the same time. aharon_souls picks the SOUL from the key.
 - route() decides who a message is for. Certain cases are rules: a tag of
   everyone (@כולם) goes to both; a reply to a helper's message goes to that
-  helper. Everything else, a reply to a person's message included (it is
+  helper, unless it names the other one. Everything else, a reply to a person's message included (it is
   usually talk with that person), is read in context, with the quoted
   message, by a free router model (Groq), which answers aharon /
   yosef / both / none, and none when unsure. If it fails or takes more than
@@ -239,8 +239,12 @@ def by_rule(adapter, data):
         return list(HELPERS)
     if replies_to_helper(data):
         quoted = str(data.get("quotedText") or "").lstrip()
+        body = str(data.get("body") or "")
         for slug, name in HELPERS.items():
             if quoted.startswith(name + ":"):
+                # It names the other helper ("יוסף?" on Aharon's message): read it.
+                if any(n in body for s, n in HELPERS.items() if s != slug):
+                    return None
                 return [slug]
     # A reply to a person's message is not a rule, even when that message was
     # for a helper: it is usually talk with that person. The router reads it.

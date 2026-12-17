@@ -617,6 +617,7 @@ assert _to("נו?", quotedParticipant="555@lid", quotedText="אהרון:\nכן")
 assert _to("@כולם מה נשמע?") == ["aharon", "yosef"] and _to("נו", mentionsAll=True) == ["aharon", "yosef"]
 assert _to("@123", mentionedIds=["270222@lid"]) == ["aharon"] and _to("תודה") == []
 _answer = None                                            # no router answered: names decide
+assert _to("יוסף?", quotedParticipant="270222@lid", quotedText="אהרון:\nכן") == ["yosef"]  # names the other
 assert _to("יוסף ואהרון?") == ["yosef", "aharon"] and _to("תודה") == []
 _answer = ["aharon"]
 def _slow(ctx, cur, tagged):

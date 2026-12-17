@@ -97,3 +97,15 @@ def soul_for(agent):
         return p.read_text(encoding="utf-8").strip() or None
     except Exception:
         return None
+
+
+def outdated(agent):
+    """True when this agent's cached system prompt lacks the current SOUL text."""
+    prompt = getattr(agent, "_cached_system_prompt", None)
+    if not prompt or not getattr(agent, "_gateway_session_key", None):
+        return False
+    soul = soul_for(agent)
+    if soul is None:
+        from agent.prompt_builder import load_soul_md
+        soul = load_soul_md()
+    return bool(soul) and soul not in prompt

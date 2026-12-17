@@ -335,6 +335,24 @@ patch(
     "        _soul = _soul or load_soul_md()\n",
     "Aharon: per-chat soul in the rebuild check",
 )
+# The rebuild check above runs only when a chat is loaded from the database. The
+# gateway keeps the agent of an active chat in memory with its prompt, so an
+# edited SOUL didn't reach a chat in progress. Check on every message.
+patch(
+    "agent/turn_context.py",
+    "    if agent._cached_system_prompt is None:\n"
+    "        restore_or_build_system_prompt(",
+    "    # Aharon: an edited SOUL reaches a chat in progress\n"
+    "    try:\n"
+    "        from gateway import aharon_souls\n"
+    "        if aharon_souls.outdated(agent):\n"
+    "            agent._cached_system_prompt = None\n"
+    "    except Exception:\n"
+    "        pass\n"
+    "    if agent._cached_system_prompt is None:\n"
+    "        restore_or_build_system_prompt(",
+    "Aharon: an edited SOUL reaches a chat in progress",
+)
 # The switch must also work while a reply is still running: that path returns
 # before "# Check for commands". Don't evict the running agent here; the
 # rebuild check above swaps the SOUL on the next turn.
@@ -562,6 +580,11 @@ os.environ["HERMES_HOME"] = tempfile.mkdtemp()
 class _Ag: _gateway_session_key = "k"
 assert A.soul_for(_Ag) == "# יוסף"  # a new chat starts with Yosef
 assert A.maybe_switch("/יוסף", "k") and A.soul_for(_Ag) == "# יוסף"
+class _Ag2(_Ag): _cached_system_prompt = "x\n# יוסף\ny"
+assert not A.outdated(_Ag2)
+(pathlib.Path(os.environ["HERMES_HOME"]) / "souls" / "yosef.md").write_text("# יוסף חדש", encoding="utf-8")
+assert A.outdated(_Ag2)  # edited while the chat is in memory
+(pathlib.Path(os.environ["HERMES_HOME"]) / "souls" / "yosef.md").write_text("# יוסף", encoding="utf-8")
 assert A.maybe_switch("/אהרון", "k") and A.soul_for(_Ag) is None
 assert A.maybe_switch("שלום", "k") is None and A.maybe_switch("/עזרה", "k") is None
 if _old_home is None:

@@ -505,6 +505,20 @@ patch(
     "                    logger.debug('group helper label failed', exc_info=True)\n",
     "Aharon: group helper label",
 )
+patch(
+    "gateway/slash_commands.py",
+    '        """Handle /new or /reset command."""\n'
+    "        source = event.source\n",
+    '        """Handle /new or /reset command."""\n'
+    "        # Aharon: /new in a group starts both helpers over\n"
+    "        try:\n"
+    "            from gateway import aharon_groups\n"
+    "            await aharon_groups.reset_others(self, event)\n"
+    "        except Exception:\n"
+    "            logger.warning('group reset of the other helper failed', exc_info=True)\n"
+    "        source = event.source\n",
+    "Aharon: /new in a group starts both helpers over",
+)
 B = "scripts/whatsapp-bridge/bridge.js"
 patch(
     B,
@@ -649,6 +663,16 @@ G._classify = G.classify
 _ka, _ky = _bsk(_src, group_sessions_per_user=False), _bsk(_out[0].source, group_sessions_per_user=False)
 assert _ka != _ky and A._group_slug(_ka) == "aharon" and A._group_slug(_ky) == "yosef"
 assert A._group_slug("agent:main:whatsapp:dm:972") is None and "בקבוצה" in A.maybe_switch("/יוסף", _ka)
+class _Reset:
+    done = []
+    async def _handle_reset_command(self, ev):
+        await G.reset_others(self, ev)
+        self.done.append(G._slug_of(ev.source))
+_aio.run(_Reset()._handle_reset_command(_ev))
+assert _Reset.done == ["yosef", "aharon"]                  # /new in a group: both, once each
+_Reset.done.clear()
+_aio.run(_Reset()._handle_reset_command(_ME(text="/new", source=_Src(platform=_Pf.WHATSAPP, chat_id="972", chat_type="dm"))))
+assert _Reset.done == ["aharon"]                           # a private chat: only itself
 class _Run: session_store = _St()
 _St.rows.clear()
 assert G.after_reply(_Run(), _out[0].source, "שלום") == "יוסף:\nשלום" and _St.rows[0]["content"] == "[יוסף]\nשלום"

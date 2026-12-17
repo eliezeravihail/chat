@@ -22,6 +22,7 @@ require_mention: false so every message reaches route()):
 Observed rows reach the model as context, not as requests: the channel
 prompt carries MARKER, which gateway/run.py is patched to recognise.
 Commands (/...) are not routed: they go to the group's regular session.
+/new there starts both helpers over (reset_others).
 One session per group needs group_sessions_per_user: false.
 
 Privacy: the router sees only the recent lines of this group, kept in memory
@@ -332,6 +333,20 @@ async def route(adapter, data, event):
     except Exception as exc:
         logger.warning("[whatsapp] group routing failed, answering as Aharon: %s", exc)
         return [event]
+
+
+async def reset_others(runner, event):
+    """/new reaches the group's regular session; start the other helpers over too."""
+    source = event.source
+    if getattr(source, "chat_type", None) != "group" or _slug_of(source) != "aharon":
+        return
+    if getattr(getattr(source, "platform", None), "value", None) != "whatsapp":
+        return
+    _recent.pop(str(source.chat_id), None)
+    for slug in HELPERS:
+        if slug != "aharon":
+            await runner._handle_reset_command(
+                dataclasses.replace(event, source=_as(source, slug)))
 
 
 def after_reply(runner, source, response):

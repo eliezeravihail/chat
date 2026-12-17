@@ -73,7 +73,7 @@ else
   echo "==> 3/4 pairing. Answer the prompts: 'Update allowed users?' → N,"
   echo "    'Re-pair?' (if asked) → y. When the QR appears, scan the FIRST one at once:"
   echo "    phone → WhatsApp → Linked devices → Link a device."
-  echo "    Do NOT press Ctrl+C. Wait for 'Pairing complete'."
+  echo "    Do NOT press Ctrl+C. After 'Linked' it stays 90 seconds to finish the sync."
   echo
   # Interactive on purpose (no piped stdin): the wizard uses input() and an
   # unexpected prompt on a closed stdin would crash it mid-pairing.

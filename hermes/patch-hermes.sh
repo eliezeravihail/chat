@@ -44,6 +44,8 @@
 #  10. The WhatsApp bridge scanned all lid-mapping files at startup into an
 #      unused map; with ~60,000 of them it missed the 15s startup limit and
 #      the bot stayed offline. The scan is removed; the files are untouched.
+#  11. QR pairing closed its connection 2 seconds after linking, before the
+#      phone finished its first sync; it now stays connected for 90 seconds.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -181,6 +183,22 @@ patch(
     "  // Aharon: no lid map scan on creds.update\n"
     "  sock.ev.on('creds.update', () => { saveCreds(); });\n",
     "Aharon: no lid map scan on creds.update",
+)
+
+# Pairing exited 2 seconds after the link opened, while the phone was still
+# sending its first sync. The phone then showed the link as failed and
+# WhatsApp removed the device (401 device_removed) within a minute.
+patch(
+    "scripts/whatsapp-bridge/bridge.js",
+    "          console.log('✅ Pairing complete. Credentials saved.');\n"
+    "        }\n"
+    "        // Give Baileys a moment to flush creds, then exit cleanly\n"
+    "        setTimeout(() => process.exit(0), 2000);\n",
+    "          console.log('✅ Linked. Finishing the sync with the phone, keep WhatsApp open on it (90 seconds)...');\n"
+    "        }\n"
+    "        // Aharon: stay for the phone's first sync\n"
+    "        setTimeout(() => process.exit(0), 90000);\n",
+    "Aharon: stay for the phone's first sync",
 )
 
 # An ongoing chat reuses the system prompt stored with the session, so a new

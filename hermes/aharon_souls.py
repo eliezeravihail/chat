@@ -41,6 +41,8 @@ MODEL_CHOICES = [("💎 GPT-6.2 Sol", "openai/gpt-6.2-sol"),
                  ("🔷 Mistral Large 4", "mistralai/mistral-large-4-0"),
                  ("🔷 Tencent HY4", "tencent/hy4"),
                  ("🔷 Nemotron 3 Ultra", "nvidia/nemotron-3-ultra-550b-a55b"),
+                 ("🔷 DeepSeek v4.1 Flash", "deepseek/deepseek-v4.1-flash"),  # Aharon's model
+                 ("🔷 Mistral 5 Flash", "mistralai/mistral-5-flash"),        # Yosef's model
                  ("🆓 Nemotron 3.5 Super", "nvidia/nemotron-3.5-super-vl:free"),
                  ("🆓 GLM 5.3", "z-ai/glm-5.3:free"),
                  ("🆓 Nemotron 3.5 Lightning", "nvidia/nemotron-3.5-lightning:free")]

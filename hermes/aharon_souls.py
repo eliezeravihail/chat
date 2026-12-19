@@ -199,11 +199,11 @@ def model_menu(session_key):
     """(question, options) for this chat's helper; the current model is marked."""
     current = model_for(session_key) or _default_model()
     name = NAMES.get(choice(session_key), "")
-    options = [f"{i}. {label}" + (" ✓" if model == current else "")
+    options = [f"{i}. {label}" + (" ✓ פועל כעת" if model == current else "")
                for i, (label, model) in enumerate(MODEL_CHOICES, 1)]
-    question = f"באיזה מודל יענה {name} כאן? (אפשר גם לענות במספר 1–{len(options)})"
-    if current and current not in [m for _, m in MODEL_CHOICES]:
-        question += f"\nעכשיו: {current}"
+    now = next((label for label, model in MODEL_CHOICES if model == current), current or "ברירת המחדל")
+    question = (f"באיזה מודל יענה {name} כאן?\nפועל כעת: {now}"
+                f"\n(אפשר גם לענות במספר 1–{len(options)})")
     return question, options
 
 

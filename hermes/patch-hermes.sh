@@ -1064,6 +1064,7 @@ assert len(A.MODEL_CHOICES) <= 12 and len({m for _, m in A.MODEL_CHOICES}) == le
 assert A.model_for(_kt) == A.MODELS["torani"]
 _q, _o = A.model_menu(_kt)
 assert "תורני" in _q and _o[0].startswith("1. ") and sum("✓" in o for o in _o) == 1   # current marked
+assert "פועל כעת: 💎 GPT-6.2 Sol" in _q and _o[0].endswith("✓ פועל כעת")                # and named
 class _Res:
     def __init__(self, ok, mid=None): self.success, self.message_id = ok, mid
 class _Ad:

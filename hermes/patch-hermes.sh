@@ -51,6 +51,8 @@
 #      only helper with the Sefaria tools (plugin hermes/sefaria, toolset
 #      "sefaria"): aharon_souls.toolsets_for() turns them on for Torani and
 #      off for everyone else. /model in its group changes only Torani.
+#      sefaria_pdf builds a Hebrew source sheet (pymupdf + David Libre font)
+#      and the reply sends it with a MEDIA: line.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -81,6 +83,13 @@ if [ ! -d "$BR/node_modules" ]; then
   [ -x "$NODE_BIN/npm" ] && export PATH="$NODE_BIN:$PATH"
   (cd "$BR" && npm ci --omit=dev --silent)
 fi
+
+echo "==> Hebrew font for Torani's source sheets (David Libre, SIL OFL)"
+FONTS="$SP/plugins/sefaria/fonts"
+mkdir -p "$FONTS"
+for f in DavidLibre-Regular.ttf DavidLibre-Bold.ttf OFL.txt; do
+  [ -s "$FONTS/$f" ] || curl -fsSL -o "$FONTS/$f" "https://raw.githubusercontent.com/google/fonts/main/ofl/davidlibre/$f"
+done
 
 echo "==> patch 3-5: audio transcription, orphan think tag, Groq language"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -918,7 +927,14 @@ assert "torani" not in _tor("שלום")                         # an unlisted gr
 from tools.registry import registry as _reg
 from hermes_cli.plugins import discover_plugins as _dp
 _dp()
-assert {"sefaria_search", "sefaria_text", "sefaria_links"} <= set(_reg._tools), "sefaria plugin not loaded"
+assert {"sefaria_search", "sefaria_text", "sefaria_links", "sefaria_pdf"} <= set(_reg._tools), "sefaria plugin not loaded"
+import plugins.sefaria as _SF
+os.environ["HERMES_HOME"] = tempfile.mkdtemp()
+_SF._source_text = lambda ref: ("שמות כה, כג", ref, ["וְעָשִׂיתָ שֻׁלְחָן עֲצֵי שִׁטִּים"])
+_m = _SF.make_sheet("השולחן", [{"ref": "Exodus 25:23", "heading": "תורה", "note": "הערה"}])
+_pdf = _m.split("MEDIA:")[1].strip()
+assert pathlib.Path(_pdf).stat().st_size > 1000
+assert "השולחן" in fitz.open(_pdf)[0].get_text()                 # Hebrew text, with the font
 print("    self-test ok")
 PYEOF
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

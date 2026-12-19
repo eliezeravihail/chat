@@ -4,19 +4,28 @@ Three tools on Sefaria's public API, no key needed:
 - sefaria_search: full-text search in the whole library
 - sefaria_text: the exact text of a source by its ref, with a link
 - sefaria_links: the sources linked to a ref (commentaries, midrash, halakha...)
+- sefaria_pdf: a source sheet as a Hebrew PDF, sent to the chat as a file
+
+The PDF uses the David Libre font (OFL), which patch-hermes.sh downloads
+into fonts/ next to this file. Sheets are written to ~/.hermes/torani-sheets/.
 
 The toolset is "sefaria". Only Torani gets it: aharon_souls.toolsets_for()
 adds it for Torani's sessions and removes it for every other helper.
 """
 from __future__ import annotations
 
+import html
 import json
+import os
+import pathlib
 import re
+import time
 import urllib.parse
 import urllib.request
 
 SEFARIA = "https://www.sefaria.org"
-MAX_CHARS = 8000
+MAX_CHARS = 12000
+FONTS = pathlib.Path(__file__).with_name("fonts")
 TIMEOUT = 25
 
 
@@ -54,8 +63,8 @@ def _link(ref):
     return f"{SEFARIA}/{urllib.parse.quote(str(ref).replace(' ', '_'))}"
 
 
-def search(query, category=None, size=12):
-    size = max(1, min(int(size or 12), 25))
+def search(query, category=None, size=20):
+    size = max(1, min(int(size or 20), 25))
     body = {
         "query": query, "type": "text", "field": "naive_lemmatizer", "size": size,
         "slop": 10 if " " in query.strip() else 0, "source_proj": True,
@@ -109,7 +118,106 @@ def links(ref, category=None):
         title = (l.get("collectiveTitle") or {}).get("he") or l.get("index_title") or ""
         groups.setdefault(f"{l.get('category', '')} — {title}", []).append(l.get("ref", ""))
     return _clip("\n".join(
-        f"• {k}: {' ; '.join(refs[:5])}{' …' if len(refs) > 5 else ''}" for k, refs in groups.items()))
+        f"• {k}: {' ; '.join(refs[:15])}{' …' if len(refs) > 15 else ''}" for k, refs in groups.items()))
+
+
+def _source_text(ref):
+    """(hebrew title, ref, text lines) of a source, from Sefaria."""
+    url = f"{SEFARIA}/api/v3/texts/{urllib.parse.quote(ref)}?version=source&return_format=text_only"
+    data = _get_json(url)
+    versions = data.get("versions") or []
+    lines = _flatten(versions[0].get("text")) if versions else []
+    return data.get("heRef") or ref, data.get("ref") or ref, lines
+
+
+def _sheets_dir():
+    home = pathlib.Path(os.environ.get("HERMES_HOME") or pathlib.Path.home() / ".hermes")
+    d = home / "torani-sheets"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _esc(s):
+    return html.escape(str(s or ""))
+
+
+def sheet_html(title, intro, sources):
+    """The sheet as HTML. sources: [(heading, he_ref, ref, lines, note)]."""
+    parts = [f"<h1>{_esc(title)}</h1>"]
+    if intro:
+        parts.append(f"<p class='intro'>{_esc(intro)}</p>")
+    for i, (heading, he_ref, ref, lines, note) in enumerate(sources, 1):
+        if heading:
+            parts.append(f"<h2>{_esc(heading)}</h2>")
+        parts.append(f"<h3>{i}. {_esc(he_ref)}</h3>")
+        if lines:
+            parts.append("<p class='src'>" + "<br/>".join(_esc(re.sub(r'^\d+(:\d+)*\) ', '', l)) for l in lines[:40]) + "</p>")
+            if len(lines) > 40:
+                parts.append("<p class='note'>[המקור קוצר. ההמשך בקישור]</p>")
+        else:
+            parts.append("<p class='note'>[הטקסט לא נמצא בספריא. לא אומת]</p>")
+        if note:
+            parts.append(f"<p class='note'>{_esc(note)}</p>")
+        parts.append(f"<p class='link' dir='ltr'><a href='{_esc(_link(ref))}'>{_esc(ref)}</a></p>")
+    return "<html><body dir='rtl'>" + "\n".join(parts) + "</body></html>"
+
+
+CSS = (
+    "@font-face {font-family: david; src: url(DavidLibre-Regular.ttf);}"
+    "@font-face {font-family: david; src: url(DavidLibre-Bold.ttf); font-weight: bold;}"
+    "body {font-family: david; direction: rtl; text-align: right; font-size: 13pt; line-height: 1.4;}"
+    "h1 {font-size: 20pt; text-align: center;} h2 {font-size: 15pt; margin-top: 14pt;}"
+    "h3 {font-size: 13pt; margin-bottom: 2pt;} p.src {margin-top: 2pt;}"
+    "p.note, p.intro {font-size: 11pt;} p.link {font-size: 9pt; text-align: left; direction: ltr;}"
+)
+
+
+def write_pdf(markup, path):
+    import fitz  # pymupdf, installed by patch-hermes.sh (patch 8)
+    story = fitz.Story(html=markup, user_css=CSS, archive=fitz.Archive(str(FONTS)))
+    writer = fitz.DocumentWriter(str(path))
+    page = fitz.paper_rect("a4")
+    where = page + (50, 50, -50, -50)
+    more = 1
+    while more:
+        dev = writer.begin_page(page)
+        more, _ = story.place(where)
+        story.draw(dev)
+        writer.end_page()
+    writer.close()
+
+
+def make_sheet(title, sources, intro=None):
+    """Build the PDF; return the reply line that sends it, or an error."""
+    if not sources:
+        return "אין מקורות לדף."
+    rows, missing = [], []
+    for s in sources[:60]:
+        ref = str((s or {}).get("ref") or "").strip()
+        if not ref:
+            continue
+        try:
+            he_ref, real, lines = _source_text(ref)
+        except Exception:
+            he_ref, real, lines = ref, ref, []
+        if not lines:
+            missing.append(ref)
+        rows.append((s.get("heading"), he_ref, real, lines, s.get("note")))
+    name = re.sub(r"[^\w\u0590-\u05FF-]+", "-", str(title or "sources")).strip("-")[:40] or "sources"
+    path = _sheets_dir() / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.pdf"
+    write_pdf(sheet_html(title, intro, rows), path)
+    msg = (f"הדף מוכן: {len(rows)} מקורות. כדי לשלוח אותו, כתוב בתשובה שלך את השורה הבאה "
+           f"בדיוק כמו שהיא, בשורה נפרדת:\nMEDIA:{path}")
+    if missing:
+        msg += "\nמקורות שלא נמצא להם טקסט (סומנו בדף כלא מאומתים): " + "; ".join(missing)
+    return msg
+
+
+def _h_pdf(args, **kw):
+    try:
+        return make_sheet(args.get("title"), args.get("sources") or [], args.get("intro"))
+    except Exception as exc:
+        return f"שגיאה ביצירת הדף: {type(exc).__name__}: {str(exc)[:200]}"
 
 
 def _safe(fn, args, *keys):
@@ -148,7 +256,7 @@ SEARCH_SCHEMA = {
         "properties": {
             "query": {"type": "string", "description": "מילות החיפוש בעברית"},
             "category": {"type": "string", "description": "אופציונלי: קטגוריה בספריא באנגלית, למשל Tanakh, Talmud, Midrash, Halakhah, Kabbalah, Chasidut, Musar, Jewish Thought"},
-            "size": {"type": "integer", "description": "מספר תוצאות (ברירת מחדל 12, עד 25)"},
+            "size": {"type": "integer", "description": "מספר תוצאות (ברירת מחדל 20, עד 25)"},
         },
         "required": ["query"],
     },
@@ -174,10 +282,41 @@ LINKS_SCHEMA = {
     },
 }
 
+PDF_SCHEMA = {
+    "name": "sefaria_pdf",
+    "description": (
+        "בונה דף מקורות ב-PDF בעברית ושולח אותו לקבוצה. מקבל כותרת ורשימת מקורות (ref של ספריא), "
+        "שולף בעצמו את הטקסט המדויק של כל מקור ומוסיף קישור לספריא. אפשר לחלק את המקורות לפרקים "
+        "עם heading (למשל לפי שש השאלות), ולהוסיף לכל מקור הערה קצרה. "
+        "אחרי הקריאה, העתק לתשובה שלך את שורת ה-MEDIA שהכלי מחזיר."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "description": "כותרת הדף, למשל 'השולחן: לימוד תורני סביבתי'"},
+            "intro": {"type": "string", "description": "אופציונלי: פסקת פתיחה קצרה"},
+            "sources": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "ref": {"type": "string", "description": "ref של ספריא באנגלית"},
+                        "heading": {"type": "string", "description": "אופציונלי: כותרת פרק שנפתח לפני המקור הזה"},
+                        "note": {"type": "string", "description": "אופציונלי: שורת הסבר אחרי המקור"},
+                    },
+                    "required": ["ref"],
+                },
+            },
+        },
+        "required": ["title", "sources"],
+    },
+}
+
 _TOOLS = (
     ("sefaria_search", SEARCH_SCHEMA, _h_search, "🔎"),
     ("sefaria_text", TEXT_SCHEMA, _h_text, "📖"),
     ("sefaria_links", LINKS_SCHEMA, _h_links, "🔗"),
+    ("sefaria_pdf", PDF_SCHEMA, _h_pdf, "📄"),
 )
 
 

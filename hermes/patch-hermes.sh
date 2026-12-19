@@ -353,6 +353,24 @@ patch(
     "        restore_or_build_system_prompt(",
     "Aharon: an edited SOUL reaches a chat in progress",
 )
+# Each helper can run on its own model (aharon_souls.MODELS). A /model
+# override set in the chat still wins: it is applied after this.
+patch(
+    "gateway/run.py",
+    "        model = _resolve_gateway_model(user_config)\n"
+    "        if resolved_session_key:\n"
+    "            self._rehydrate_session_model_override(resolved_session_key)\n",
+    "        model = _resolve_gateway_model(user_config)\n"
+    "        # Aharon: model per helper\n"
+    "        try:\n"
+    "            from gateway import aharon_souls\n"
+    "            model = aharon_souls.model_for(resolved_session_key) or model\n"
+    "        except Exception:\n"
+    "            pass\n"
+    "        if resolved_session_key:\n"
+    "            self._rehydrate_session_model_override(resolved_session_key)\n",
+    "Aharon: model per helper",
+)
 # The switch must also work while a reply is still running: that path returns
 # before "# Check for commands". Don't evict the running agent here; the
 # rebuild check above swaps the SOUL on the next turn.
@@ -585,7 +603,10 @@ assert not A.outdated(_Ag2)
 (pathlib.Path(os.environ["HERMES_HOME"]) / "souls" / "yosef.md").write_text("# יוסף חדש", encoding="utf-8")
 assert A.outdated(_Ag2)  # edited while the chat is in memory
 (pathlib.Path(os.environ["HERMES_HOME"]) / "souls" / "yosef.md").write_text("# יוסף", encoding="utf-8")
+assert A.model_for("k") == A.MODELS["yosef"]
 assert A.maybe_switch("/אהרון", "k") and A.soul_for(_Ag) is None
+assert A.model_for("k") is None and A.model_for("x:group:g@g.us") is None
+assert A.model_for("x:group:g@g.us:yosef") == A.MODELS["yosef"]
 assert A.maybe_switch("שלום", "k") is None and A.maybe_switch("/עזרה", "k") is None
 if _old_home is None:
     del os.environ["HERMES_HOME"]

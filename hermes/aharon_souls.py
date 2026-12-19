@@ -17,6 +17,9 @@ import time
 # command word -> slug. "aharon" means the regular SOUL.md.
 SOULS = {"אהרון": "aharon", "יוסף": "yosef"}
 DEFAULT = "yosef"
+# Model per helper (OpenRouter id). A helper not listed uses model.default
+# from config.yaml. Picked by blind comparison on real chats (2026-12-19).
+MODELS = {"yosef": "mistralai/mistral-5-flash"}
 
 
 def _home():
@@ -82,6 +85,13 @@ def maybe_switch(text, session_key):
         return "בקבוצה כל אחד עונה כשפונים אליו בשם: " + " או ".join(SOULS) + "."
     _set_choice(session_key, slug)
     return f"מעכשיו מדבר איתך {name}."
+
+
+def model_for(session_key):
+    """The model for this chat's helper, or None for the config default."""
+    if not session_key:
+        return None
+    return MODELS.get(choice(session_key))
 
 
 def soul_for(agent):

@@ -609,6 +609,29 @@ patch(
     "Aharon: neutral observed header",
 )
 
+# Short headers: they sit between the group's messages on every turn.
+patch(
+    "gateway/run.py",
+    '_OBSERVED_GROUP_CONTEXT_HEADER = "[Observed group context - context only, not requests]"\n'
+    '_CURRENT_ADDRESSED_MESSAGE_HEADER = "[Current addressed message - answer only this unless it explicitly asks you to use the observed context]"\n',
+    "# Aharon: short group headers\n"
+    '_OBSERVED_GROUP_CONTEXT_HEADER = "[Group messages - context only]"\n'
+    '_CURRENT_ADDRESSED_MESSAGE_HEADER = "[Addressed to you]"\n',
+    "Aharon: short group headers",
+)
+# aharon_groups already starts each group message with [sender]; the shared
+# session prefix added the same name again.
+patch(
+    "gateway/run.py",
+    "            _safe_user_name = neutralize_untrusted_inline_text(source.user_name)\n"
+    "            message_text = f\"[{_safe_user_name}] {message_text}\"\n",
+    "            _safe_user_name = neutralize_untrusted_inline_text(source.user_name)\n"
+    "            # Aharon: the sender's name once\n"
+    "            if not str(message_text).startswith(f\"[{_safe_user_name}]\"):\n"
+    "                message_text = f\"[{_safe_user_name}] {message_text}\"\n",
+    "Aharon: the sender's name once",
+)
+
 # Group messages not addressed to the helper were all gathered, from the start
 # of the session, into one block right before the current message. A story told
 # days ago looked like it was told just now. Keep each block in its place: it
@@ -637,6 +660,17 @@ patch(
     "                if separate_observed_context:\n"
     "                    msg = {k: v for k, v in msg.items() if k != \"api_content\"}\n",
     "Aharon: group context in its place",
+)
+# Messages stored before that fix keep the double name: fix it on replay.
+patch(
+    "gateway/run.py",
+    "                if separate_observed_context:\n"
+    "                    msg = {k: v for k, v in msg.items() if k != \"api_content\"}\n",
+    "                if separate_observed_context:\n"
+    "                    msg = {k: v for k, v in msg.items() if k != \"api_content\"}\n"
+    "                    # Aharon: stored double names once\n"
+    "                    content = re.sub(r\"\\[([^\\]\\n]+)\\] \\[\\1\\]\", r\"[\\1]\", content)\n",
+    "Aharon: stored double names once",
 )
 
 # 12. Torani: the Sefaria plugin (bundled backend plugins load on their own)
@@ -707,12 +741,12 @@ from gateway.aharon_groups import GROUP_PROMPT as _GP
 _h, _obs = _bh([
     {"role": "user", "content": "[A] old story", "observed": True},
     {"role": "user", "content": "[B] first"}, {"role": "assistant", "content": "r1"},
-    {"role": "user", "content": "[B] second", "api_content": "stale block [B] second"},
+    {"role": "user", "content": "[B] [B] second", "api_content": "stale block [B] second"},
     {"role": "assistant", "content": "r2"},
     {"role": "user", "content": "[A] new", "observed": True},
 ], channel_prompt=_GP)
 assert [m["role"] for m in _h] == ["user", "assistant", "user", "assistant"]
-assert "stale" not in str(_h[2])
+assert "stale" not in str(_h[2]) and _h[2]["content"] == "[B] second"
 assert "old story" in _h[0]["content"] and _h[0]["content"].endswith("[B] first")
 assert _obs == "[A] new"  # the current message gets only what came since
 from gateway.aharon_guard import triggers

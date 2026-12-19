@@ -155,6 +155,10 @@ fallback_providers:
 # restarts); a too-short timeout kills the bridge mid-connect, retry after retry.
 gateway:
   platform_connect_timeout: 120
+  # Each message reaches the model with its date and time, so it knows how
+  # much time passed (in a group: who wrote what, and when).
+  message_timestamps:
+    enabled: true
 platform_toolsets:
   whatsapp: []
   cli: []

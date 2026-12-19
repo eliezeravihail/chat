@@ -61,10 +61,12 @@ ALL_TAGS = ("@כולם", "@everyone", "@all")
 MARKER = "observed WhatsApp group context"
 
 GROUP_PROMPT = (
-    "You are in a WhatsApp group chat. Each message starts with [sender name].\n"
-    f"- {MARKER} may be given in a separate context-only block before an "
-    "addressed message: the group's messages written since the previous addressed "
-    "message, in order. They are not necessarily addressed to you.\n"
+    "You are in a WhatsApp group chat. Each message starts with [date and time] "
+    "[sender name].\n"
+    f"- {MARKER}: a block headed [Group messages - context only] may come before "
+    "a message headed [Addressed to you]. It holds the group's messages written "
+    "since the previous addressed message, in order. They are not necessarily "
+    "addressed to you.\n"
     "- Two helpers, " + " and ".join(HELPERS.values()) + ", answer in this group "
     "from the same number. Lines starting with [" + "] or [".join(HELPERS.values())
     + "] are their replies. Answer only as yourself.\n"

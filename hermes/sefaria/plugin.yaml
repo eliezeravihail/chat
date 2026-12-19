@@ -1,0 +1,9 @@
+name: sefaria
+version: 1.0.0
+description: "Sefaria tools for the Torani helper only: full-text search, the exact text of a source, and its linked commentaries. aharon_souls.toolsets_for() turns the toolset on for Torani and off for everyone else."
+author: Aharon_Chat
+kind: backend
+provides_tools:
+  - sefaria_search
+  - sefaria_text
+  - sefaria_links

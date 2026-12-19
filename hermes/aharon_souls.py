@@ -1,4 +1,4 @@
-"""Two helpers in one chat: Aharon and Yosef.
+"""Helpers on one number: Aharon and Yosef, and Torani in its own groups.
 
 Each chat picks its helper with /אהרון or /יוסף. The history stays the same;
 only the SOUL (system prompt) changes. In a group both live at once, each in
@@ -7,6 +7,10 @@ before; Yosef uses ~/.hermes/souls/yosef.md. A new chat starts with Yosef.
 
 Privacy: the choice is stored under a hash of the chat key, and the log
 (~/.hermes/logs/souls.log) records only time, hashed chat and helper name.
+
+Torani (~/.hermes/souls/torani.md) lives only in the groups listed in
+TORANI_GROUPS (see aharon_groups.py). It has no /command: a private chat
+can't pick it. It is the only helper with the Sefaria tools (toolsets_for).
 """
 import hashlib
 import json
@@ -20,6 +24,10 @@ DEFAULT = "yosef"
 # Model per helper (OpenRouter id). A helper not listed uses model.default
 # from config.yaml. Picked by blind comparison on real chats (2026-12-19).
 MODELS = {"yosef": "mistralai/mistral-5-flash"}
+# A group session key ends with ":<thread>" for every helper but Aharon.
+GROUP_THREADS = ("yosef", "torani")
+# Toolsets that only some helpers get. Everyone else has them turned off.
+TOOLSETS = {"torani": ["sefaria"]}
 
 
 def _home():
@@ -46,7 +54,10 @@ def _group_slug(session_key):
     k = str(session_key)
     if ":group:" not in k:
         return None
-    return "yosef" if k.endswith(":yosef") else "aharon"
+    for slug in GROUP_THREADS:
+        if k.endswith(":" + slug):
+            return slug
+    return "aharon"
 
 
 def choice(session_key):
@@ -81,6 +92,8 @@ def maybe_switch(text, session_key):
         return None
     if slug != "aharon" and not (_home() / "souls" / f"{slug}.md").exists():
         return None
+    if _group_slug(session_key) == "torani":
+        return "בקבוצה הזו עונה רק תורני."
     if _group_slug(session_key):
         return "בקבוצה כל אחד עונה כשפונים אליו בשם: " + " או ".join(SOULS) + "."
     _set_choice(session_key, slug)
@@ -92,6 +105,26 @@ def model_for(session_key):
     if not session_key:
         return None
     return MODELS.get(choice(session_key))
+
+
+def toolsets_for(session_key, enabled, disabled):
+    """(enabled, disabled) toolsets for this chat's helper.
+
+    A toolset in TOOLSETS is on only for its helpers: added to their enabled
+    list, and removed from everyone else's and added to their disabled list.
+    """
+    slug = choice(session_key) if session_key else None
+    enabled = list(enabled or [])
+    disabled = list(disabled or [])
+    for slug_, names in TOOLSETS.items():
+        for name in names:
+            if slug == slug_:
+                enabled = enabled if name in enabled else enabled + [name]
+                disabled = [d for d in disabled if d != name]
+            else:
+                enabled = [e for e in enabled if e != name]
+                disabled = disabled if name in disabled else disabled + [name]
+    return sorted(enabled), (disabled or None)
 
 
 def soul_for(agent):

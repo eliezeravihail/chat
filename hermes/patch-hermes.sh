@@ -46,6 +46,11 @@
 #      the bot stayed offline. The scan is removed; the files are untouched.
 #  11. QR pairing closed its connection 2 seconds after linking, before the
 #      phone finished its first sync; it now stays connected for 90 seconds.
+#  12. Torani, a third helper (souls/torani.md), lives alone in the groups
+#      listed in TORANI_GROUPS (~/.hermes/.env), and only there. It is the
+#      only helper with the Sefaria tools (plugin hermes/sefaria, toolset
+#      "sefaria"): aharon_souls.toolsets_for() turns them on for Torani and
+#      off for everyone else. /model in its group changes only Torani.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -634,6 +639,45 @@ patch(
     "Aharon: group context in its place",
 )
 
+# 12. Torani: the Sefaria plugin (bundled backend plugins load on their own)
+# and toolsets per helper, so only Torani gets it.
+shutil.copytree(pathlib.Path(sys.argv[2]) / "sefaria", sp / "plugins" / "sefaria",
+                dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+patch(
+    "gateway/run.py",
+    "        enabled_toolsets = sorted(_get_platform_tools(user_config, platform_key))\n"
+    "        agent_cfg_local = user_config.get(\"agent\") or {}\n"
+    "        disabled_toolsets = agent_cfg_local.get(\"disabled_toolsets\") or None\n",
+    "        enabled_toolsets = sorted(_get_platform_tools(user_config, platform_key))\n"
+    "        agent_cfg_local = user_config.get(\"agent\") or {}\n"
+    "        disabled_toolsets = agent_cfg_local.get(\"disabled_toolsets\") or None\n"
+    "        # Aharon: toolsets per helper (Sefaria only for Torani)\n"
+    "        try:\n"
+    "            from gateway import aharon_souls\n"
+    "            enabled_toolsets, disabled_toolsets = aharon_souls.toolsets_for(\n"
+    "                session_key or self._session_key_for_source(source), enabled_toolsets, disabled_toolsets)\n"
+    "        except Exception:\n"
+    "            logger.warning('toolsets per helper failed', exc_info=True)\n",
+    "Aharon: toolsets per helper (Sefaria only for Torani)",
+)
+patch(
+    "gateway/run.py",
+    "            enabled_toolsets = sorted(_get_platform_tools(user_config, platform_key))\n"
+    "            agent_cfg = user_config.get(\"agent\") or {}\n"
+    "            disabled_toolsets = agent_cfg.get(\"disabled_toolsets\") or None\n",
+    "            enabled_toolsets = sorted(_get_platform_tools(user_config, platform_key))\n"
+    "            agent_cfg = user_config.get(\"agent\") or {}\n"
+    "            disabled_toolsets = agent_cfg.get(\"disabled_toolsets\") or None\n"
+    "            # Aharon: toolsets per helper in background tasks\n"
+    "            try:\n"
+    "                from gateway import aharon_souls\n"
+    "                enabled_toolsets, disabled_toolsets = aharon_souls.toolsets_for(\n"
+    "                    self._session_key_for_source(source), enabled_toolsets, disabled_toolsets)\n"
+    "            except Exception:\n"
+    "                logger.warning('toolsets per helper failed', exc_info=True)\n",
+    "Aharon: toolsets per helper in background tasks",
+)
+
 sys.path.insert(0, str(sp))
 import os, tempfile
 from gateway import aharon_souls as A
@@ -797,6 +841,50 @@ G.after_reply(_Run(), G._as(_sg, "yosef"), "מה קרה?")
 G._turn["g@g.us"] = ("yosef", "111", time.time() - G.TURN_SECONDS - 1)
 assert _say("בוקר טוב") == []
 G._classify = G.classify
+# 12. Torani: alone in its groups, nowhere else; Sefaria only for it
+os.environ["TORANI_GROUPS"] = "t@g.us"
+class _AdT(_Ad2):
+    def _is_group_allowed(self, c): return c in ("g@g.us", "t@g.us")
+_st = _Src(platform=_Pf.WHATSAPP, chat_id="t@g.us", chat_type="group", user_id="u", user_name="רות")
+_evt = _ME(text="[רות]\nמה המקור?", source=_st)
+G._classify = lambda ctx, cur, tagged: (_ for _ in ()).throw(AssertionError("no router in Torani's group"))
+def _tor(body, **kw):
+    d = dict(isGroup=True, chatId="t@g.us", senderId="111@lid", senderName="רות", body=body, botIds=_BOT, **kw)
+    return [G._slug_of(e.source) for e in _aio.run(G.route(_AdT(), d, _evt))]
+assert _tor("מה המקור לשולחן?") == ["torani"] and _tor("אהרון, יוסף?") == ["torani"]
+assert _tor("@כולם", mentionsAll=True) == ["torani"] and _tor("/model x") == ["torani"]
+assert _tor("/new") == ["torani"]                         # commands reach Torani's session too
+G._classify = lambda ctx, cur, tagged: (["aharon", "yosef"], "fake")
+assert "torani" not in _say("כולם, מה המקור?")            # never in the other groups
+G._classify = G.classify
+_St.rows.clear()
+G.observe(_AdT(), {"isGroup": True, "chatId": "t@g.us", "senderName": "רות", "body": "בוקר טוב"})
+assert len(_St.rows) == 1                                  # observed by Torani only
+_bt, _pt = G.attribute({"isGroup": True, "chatId": "t@g.us", "senderName": "רות"}, "שאלה")
+assert _bt == "[רות]\nשאלה" and _pt == G.TORANI_PROMPT and _obs(_pt)
+assert G.after_reply(_Run(), G._as(_st, "torani"), "תשובה") == "תשובה"
+_kt = _bsk(G._as(_st, "torani"), group_sessions_per_user=False)
+assert A._group_slug(_kt) == "torani" and A.choice(_kt) == "torani" and A._group_slug(_ka) == "aharon"
+assert A.maybe_switch("/אהרון", _kt) == "בקבוצה הזו עונה רק תורני."
+assert A.maybe_switch("/תורני", "dm-key") is None          # no private chat can pick Torani
+assert A.toolsets_for(_kt, ["hermes-whatsapp"], ["web"]) == (["hermes-whatsapp", "sefaria"], ["web"])
+assert A.toolsets_for(_ka, ["hermes-whatsapp", "sefaria"], None) == (["hermes-whatsapp"], ["sefaria"])
+assert A.toolsets_for(_ky, [], ["web"]) == ([], ["web", "sefaria"])
+assert A.toolsets_for("agent:main:whatsapp:dm:972", ["x"], None)[1] == ["sefaria"]
+assert A.toolsets_for(None, ["x"], None) == (["x"], ["sefaria"])
+_reset_done = []
+class _ResetT:
+    async def _handle_reset_command(self, ev):
+        await G.reset_others(self, ev)
+        _reset_done.append(G._slug_of(ev.source))
+_aio.run(_ResetT()._handle_reset_command(_ME(text="/new", source=G._as(_st, "torani"))))
+assert _reset_done == ["torani"]                           # /new in Torani's group: only Torani
+del os.environ["TORANI_GROUPS"]
+assert "torani" not in _tor("שלום")                         # an unlisted group is not Torani's
+from tools.registry import registry as _reg
+from hermes_cli.plugins import discover_plugins as _dp
+_dp()
+assert {"sefaria_search", "sefaria_text", "sefaria_links"} <= set(_reg._tools), "sefaria plugin not loaded"
 print("    self-test ok")
 PYEOF
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

@@ -27,6 +27,12 @@ Commands (/...) are not routed: they go to the group's regular session.
 /new there starts both helpers over (reset_others).
 One session per group needs group_sessions_per_user: false.
 
+Torani, a third helper, lives alone in its own groups: the group ids listed
+in TORANI_GROUPS (comma-separated, in ~/.hermes/.env; each must also be in
+whatsapp.group_allow_from). There every message, commands included, goes to
+Torani's session (thread_id "torani"), with no router and no name label.
+Aharon and Yosef never answer or observe there, and Torani is nowhere else.
+
 Privacy: the router sees only the recent lines of this group, kept in memory
 (lost on restart). ~/.hermes/logs/router.log records only time, decision,
 how it was made and the latency, never the text.
@@ -47,7 +53,8 @@ logger = logging.getLogger(__name__)
 
 # slug -> name in the group. The order here is the order of "both".
 HELPERS = {"aharon": "אהרון", "yosef": "יוסף"}
-THREAD = {"aharon": None, "yosef": "yosef"}
+THREAD = {"aharon": None, "yosef": "yosef", "torani": "torani"}
+TORANI = "torani"
 # A tag of everyone reaches every helper.
 ALL_TAGS = ("@כולם", "@everyone", "@all")
 
@@ -66,6 +73,25 @@ GROUP_PROMPT = (
     "- Answer the person who sent the current message. What another person told "
     "in the group is that person's story, even when it sounds similar."
 )
+
+TORANI_PROMPT = (
+    "You are in a WhatsApp group chat. Each message starts with [sender name].\n"
+    f"- {MARKER} may be given in a separate context-only block before the "
+    "current message.\n"
+    "- You are the only helper in this group, and every message is for you. "
+    "Everyone in the group sees your reply.\n"
+    "- Answer the person who sent the current message."
+)
+
+
+def torani_groups():
+    """The group ids where Torani lives (TORANI_GROUPS)."""
+    return {g.strip() for g in (_key("TORANI_GROUPS") or "").split(",") if g.strip()}
+
+
+def is_torani_group(chat_id):
+    return bool(chat_id) and str(chat_id) in torani_groups()
+
 
 # --- router model --------------------------------------------------------
 ROUTER_PROMPT = (
@@ -190,7 +216,8 @@ def _text(data):
 
 
 def _slug_of(source):
-    return "yosef" if getattr(source, "thread_id", None) == THREAD["yosef"] else "aharon"
+    thread = getattr(source, "thread_id", None)
+    return next((s for s, t in THREAD.items() if t and t == thread), "aharon")
 
 
 def _as(source, slug):
@@ -331,7 +358,9 @@ def observe(adapter, data):
         text = _text(data)
         if not store or not text:
             return
-        _remember_line(str(data.get("chatId") or ""), f"[{_who(data)}] {text}")
+        torani = is_torani_group(data.get("chatId"))
+        if not torani:
+            _remember_line(str(data.get("chatId") or ""), f"[{_who(data)}] {text}")
         source = adapter.build_source(
             chat_id=str(data.get("chatId") or ""),
             chat_name=data.get("chatName"),
@@ -339,7 +368,7 @@ def observe(adapter, data):
             user_id=data.get("senderId"),
             user_name=data.get("senderName"),
         )
-        for slug in HELPERS:
+        for slug in ([TORANI] if torani else HELPERS):
             _append_observed(store, _as(source, slug), f"[{_who(data)}]\n{text}", data.get("messageId"))
     except Exception as exc:
         logger.warning("[whatsapp] could not observe group message: %s", exc)
@@ -349,6 +378,8 @@ async def route(adapter, data, event):
     """The events to dispatch for one inbound message: one per helper it is for."""
     if event is None:
         return []
+    if data.get("isGroup") and is_torani_group(data.get("chatId")):
+        return [dataclasses.replace(event, source=_as(event.source, TORANI))]
     try:
         if not is_followed_group(adapter, data) or str(data.get("body") or "").lstrip().startswith("/"):
             return [event]
@@ -392,6 +423,8 @@ def after_reply(runner, source, response):
     if getattr(getattr(source, "platform", None), "value", None) != "whatsapp":
         return response
     slug = _slug_of(source)
+    if slug not in HELPERS:
+        return response  # Torani is alone in its group: no label, nobody to share with
     name = HELPERS[slug]
     _remember_line(str(source.chat_id), f"[{name}] {response}")
     asked = _asked.get((str(source.chat_id), slug))
@@ -412,4 +445,6 @@ def attribute(data, body):
     """(body, channel_prompt) for a message that reached the bot."""
     if not data.get("isGroup") or body.startswith("/"):
         return body, None
+    if is_torani_group(data.get("chatId")):
+        return f"[{_who(data)}]\n{body}", TORANI_PROMPT
     return f"[{_who(data)}]\n{body}", GROUP_PROMPT

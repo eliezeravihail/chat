@@ -721,6 +721,42 @@ patch(
     "Aharon: toolsets per helper in background tasks",
 )
 
+# The /new banner showed config.yaml's model, also in a chat whose helper runs
+# on its own model (Torani, Yosef). Show the helper's model.
+patch(
+    "gateway/run.py",
+    "    def _format_session_info(self) -> str:\n",
+    "    def _format_session_info(self, model_override=None) -> str:  # Aharon: helper model in the banner\n",
+    "Aharon: helper model in the banner",
+)
+patch(
+    "gateway/run.py",
+    "        model = _resolve_gateway_model()\n"
+    "        config_context_length = None\n",
+    "        model = model_override or _resolve_gateway_model()\n"
+    "        config_context_length = None\n",
+    "model = model_override or _resolve_gateway_model()",
+)
+patch(
+    "gateway/run.py",
+    "        if getattr(getattr(self, \"config\", None), \"multiplex_profiles\", False):\n"
+    "            with _profile_runtime_scope(self._resolve_profile_home_for_source(source)):\n"
+    "                return self._format_session_info()\n"
+    "        return self._format_session_info()\n",
+    "        # Aharon: the helper's model in the /new banner\n"
+    "        _helper_model = None\n"
+    "        try:\n"
+    "            from gateway import aharon_souls\n"
+    "            _helper_model = aharon_souls.model_for(self._session_key_for_source(source))\n"
+    "        except Exception:\n"
+    "            pass\n"
+    "        if getattr(getattr(self, \"config\", None), \"multiplex_profiles\", False):\n"
+    "            with _profile_runtime_scope(self._resolve_profile_home_for_source(source)):\n"
+    "                return self._format_session_info(_helper_model)\n"
+    "        return self._format_session_info(_helper_model)\n",
+    "Aharon: the helper's model in the /new banner",
+)
+
 sys.path.insert(0, str(sp))
 import os, tempfile
 from gateway import aharon_souls as A
@@ -910,6 +946,7 @@ _kt = _bsk(G._as(_st, "torani"), group_sessions_per_user=False)
 assert A._group_slug(_kt) == "torani" and A.choice(_kt) == "torani" and A._group_slug(_ka) == "aharon"
 assert A.maybe_switch("/אהרון", _kt) == "בקבוצה הזו עונה רק תורני."
 assert A.maybe_switch("/תורני", "dm-key") is None          # no private chat can pick Torani
+assert A.model_for(_kt) == A.MODELS["torani"] and A.model_for(_ka) is None   # Torani's own model
 assert A.toolsets_for(_kt, ["hermes-whatsapp"], ["web"]) == (["hermes-whatsapp", "sefaria"], ["web"])
 assert A.toolsets_for(_ka, ["hermes-whatsapp", "sefaria"], None) == (["hermes-whatsapp"], ["sefaria"])
 assert A.toolsets_for(_ky, [], ["web"]) == ([], ["web", "sefaria"])

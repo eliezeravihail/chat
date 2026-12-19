@@ -161,15 +161,19 @@ def _esc(s):
 
 
 def sheet_html(title, intro, sources):
-    """The sheet as HTML. sources: [(heading, he_ref, ref, lines, note)]."""
-    R = "dir='rtl' style='text-align: right'"
-    parts = [f"<h1 dir='rtl' style='text-align: center'>{_esc(title)}</h1>"]
+    """The sheet as HTML. sources: [(heading, he_ref, ref, lines, note)].
+
+    The body is dir='rtl' so punctuation, numbers and brackets sit right.
+    MuPDF's HTML engine swaps left and right inside an RTL block, so the CSS
+    asks for text-align: left to get the text flush right (measured, 1.26.3).
+    """
+    parts = [f"<h1>{_esc(title)}</h1>"]
     if intro:
-        parts.append(f"<p class='intro' {R}>{_esc(intro)}</p>")
+        parts.append(f"<p class='intro'>{_esc(intro)}</p>")
     for i, (heading, he_ref, ref, lines, note) in enumerate(sources, 1):
         if heading:
-            parts.append(f"<h2 {R}>{_esc(heading)}</h2>")
-        parts.append(f"<h3 {R}>{_esc(he_ref)} .{i}</h3>")
+            parts.append(f"<h2>{_esc(heading)}</h2>")
+        parts.append(f"<h3>{i}. {_esc(he_ref)}</h3>")
         if lines:
             body, used = [], 0
             for l in lines:
@@ -178,24 +182,24 @@ def sheet_html(title, intro, sources):
                     break
                 body.append(l[:MAX_QUOTE])
                 used += len(l)
-            parts.append(f"<p class='src' {R}>" + "<br/>".join(_esc(l) for l in body) + "</p>")
+            parts.append("<p class='src'>" + "<br/>".join(_esc(l) for l in body) + "</p>")
             if len(body) < len(lines):
-                parts.append(f"<p class='note' {R}>[המקור קוצר. ההמשך בקישור]</p>")
+                parts.append("<p class='note'>[המקור קוצר. ההמשך בקישור]</p>")
         else:
-            parts.append(f"<p class='note' {R}>[לא נמצא טקסט עברי בספריא. לא אומת]</p>")
+            parts.append("<p class='note'>[לא נמצא טקסט עברי בספריא. לא אומת]</p>")
         if note:
-            parts.append(f"<p class='note' {R}>{_esc(note)}</p>")
-        parts.append(f"<p class='link' dir='ltr' style='text-align: left'><a href='{_esc(_link(ref))}'>{_esc(ref)}</a></p>")
-    return "<html><body dir='rtl' style='text-align: right'>" + "\n".join(parts) + "</body></html>"
+            parts.append(f"<p class='note'>{_esc(note)}</p>")
+        parts.append(f"<p class='link' dir='ltr'><a href='{_esc(_link(ref))}'>{_esc(ref)}</a></p>")
+    return "<html><body dir='rtl'>" + "\n".join(parts) + "</body></html>"
 
 
 CSS = (
     "@font-face {font-family: david; src: url(DavidLibre-Regular.ttf);}"
     "@font-face {font-family: david; src: url(DavidLibre-Bold.ttf); font-weight: bold;}"
-    "body {font-family: david; direction: rtl; text-align: right; font-size: 13pt; line-height: 1.4;}"
+    "body {font-family: david; font-size: 13pt; line-height: 1.4;} p, h2, h3 {text-align: left;}"
     "h1 {font-size: 20pt; text-align: center;} h2 {font-size: 15pt; margin-top: 14pt;}"
     "h3 {font-size: 13pt; margin-bottom: 2pt;} p.src {margin-top: 2pt;}"
-    "p.note, p.intro {font-size: 11pt;} p.link {font-size: 9pt; text-align: left; direction: ltr;}"
+    "p.note, p.intro {font-size: 11pt;} p.link {font-size: 9pt; text-align: left;}"
 )
 
 

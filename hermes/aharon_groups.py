@@ -55,13 +55,16 @@ MARKER = "observed WhatsApp group context"
 
 GROUP_PROMPT = (
     "You are in a WhatsApp group chat. Each message starts with [sender name].\n"
-    f"- {MARKER} may be given in a separate context-only block before the "
-    "current message: it is the group's conversation, not necessarily addressed to you.\n"
+    f"- {MARKER} may be given in a separate context-only block before an "
+    "addressed message: the group's messages written since the previous addressed "
+    "message, in order. They are not necessarily addressed to you.\n"
     "- Two helpers, " + " and ".join(HELPERS.values()) + ", answer in this group "
     "from the same number. Lines starting with [" + "] or [".join(HELPERS.values())
     + "] are their replies. Answer only as yourself.\n"
     "- The current message is addressed to you. Answer it, using the group "
-    "context to understand what is going on. Everyone in the group sees your reply."
+    "context to understand what is going on. Everyone in the group sees your reply.\n"
+    "- Answer the person who sent the current message. What another person told "
+    "in the group is that person's story, even when it sounds similar."
 )
 
 # --- router model --------------------------------------------------------

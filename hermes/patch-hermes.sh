@@ -371,6 +371,22 @@ patch(
     "            self._rehydrate_session_model_override(resolved_session_key)\n",
     "Aharon: model per helper",
 )
+# /model reported config.yaml's default, also in a chat whose helper runs on
+# its own model. Report the model this chat's helper really uses.
+patch(
+    "gateway/slash_commands.py",
+    "        session_key = self._session_key_for_source(source)\n"
+    "        override = self._session_model_overrides.get(session_key, {})\n",
+    "        session_key = self._session_key_for_source(source)\n"
+    "        # Aharon: /model shows the helper's model\n"
+    "        try:\n"
+    "            from gateway import aharon_souls\n"
+    "            current_model = aharon_souls.model_for(session_key) or current_model\n"
+    "        except Exception:\n"
+    "            pass\n"
+    "        override = self._session_model_overrides.get(session_key, {})\n",
+    "Aharon: /model shows the helper's model",
+)
 # The switch must also work while a reply is still running: that path returns
 # before "# Check for commands". Don't evict the running agent here; the
 # rebuild check above swaps the SOUL on the next turn.
@@ -588,6 +604,36 @@ patch(
     "Aharon: neutral observed header",
 )
 
+# Group messages not addressed to the helper were all gathered, from the start
+# of the session, into one block right before the current message. A story told
+# days ago looked like it was told just now. Keep each block in its place: it
+# goes before the addressed message that followed it, and the current message
+# gets only what was written since the previous one. The stored copy of what was
+# sent (api_content) still holds the old cumulative block, so in a group it is
+# not replayed: the history is rebuilt the same way every turn.
+patch(
+    "gateway/run.py",
+    "            if role == \"user\":\n"
+    "                content = _strip_auto_continue_noise(content)\n"
+    "                if not content:\n"
+    "                    continue\n",
+    "            if role == \"user\":\n"
+    "                content = _strip_auto_continue_noise(content)\n"
+    "                if not content:\n"
+    "                    continue\n"
+    "                # Aharon: group context in its place\n"
+    "                if observed_group_context:\n"
+    "                    content = (\n"
+    "                        f\"{_OBSERVED_GROUP_CONTEXT_HEADER}\\n\"\n"
+    "                        + \"\\n\".join(observed_group_context)\n"
+    "                        + f\"\\n\\n{_CURRENT_ADDRESSED_MESSAGE_HEADER}\\n{content}\"\n"
+    "                    )\n"
+    "                    observed_group_context = []\n"
+    "                if separate_observed_context:\n"
+    "                    msg = {k: v for k, v in msg.items() if k != \"api_content\"}\n",
+    "Aharon: group context in its place",
+)
+
 sys.path.insert(0, str(sp))
 import os, tempfile
 from gateway import aharon_souls as A
@@ -612,6 +658,19 @@ if _old_home is None:
     del os.environ["HERMES_HOME"]
 else:
     os.environ["HERMES_HOME"] = _old_home
+from gateway.run import _build_gateway_agent_history as _bh
+from gateway.aharon_groups import GROUP_PROMPT as _GP
+_h, _obs = _bh([
+    {"role": "user", "content": "[A] old story", "observed": True},
+    {"role": "user", "content": "[B] first"}, {"role": "assistant", "content": "r1"},
+    {"role": "user", "content": "[B] second", "api_content": "stale block [B] second"},
+    {"role": "assistant", "content": "r2"},
+    {"role": "user", "content": "[A] new", "observed": True},
+], channel_prompt=_GP)
+assert [m["role"] for m in _h] == ["user", "assistant", "user", "assistant"]
+assert "stale" not in str(_h[2])
+assert "old story" in _h[0]["content"] and _h[0]["content"].endswith("[B] first")
+assert _obs == "[A] new"  # the current message gets only what came since
 from gateway.aharon_guard import triggers
 assert triggers("הנה, זה מוכיח") == ["hine"] and triggers("מה עובר עליך?") == []
 from agent.agent_runtime_helpers import strip_think_blocks as s

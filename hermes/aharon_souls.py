@@ -129,6 +129,47 @@ def toolsets_for(session_key, enabled, disabled):
     return sorted(enabled), (disabled or None)
 
 
+def _env_key(name):
+    """A key from the environment or ~/.hermes/.env, or None."""
+    if os.environ.get(name):
+        return os.environ[name].strip()
+    try:
+        for line in (_home() / ".env").read_text(encoding="utf-8").splitlines():
+            k, _, v = line.partition("=")
+            if k.strip() == name:
+                return v.strip().strip('"').strip("'") or None
+    except Exception:
+        pass
+    return None
+
+
+def runtime_for(session_key, runtime, model):
+    """(model, runtime) with this helper's own API key, if it has one.
+
+    <SLUG>_API_KEY in ~/.hermes/.env (e.g. TORANI_API_KEY) gives a helper its
+    own key and bill. An Anthropic key (sk-ant-...) calls Anthropic directly,
+    with the model id in Anthropic's form; any other key replaces the key of
+    the configured provider (OpenRouter). No key: unchanged.
+    """
+    if not session_key:
+        return model, runtime
+    slug = choice(session_key)
+    key = _env_key(f"{slug.upper()}_API_KEY")
+    if not key:
+        return model, runtime
+    runtime = dict(runtime or {})
+    runtime["credential_pool"] = None
+    if key.startswith("sk-ant-"):
+        runtime.update(provider="anthropic", api_mode="anthropic_messages",
+                       base_url="https://api.anthropic.com", api_key=key)
+        m = str(model or "")
+        if m.startswith("anthropic/"):
+            m = m.split("/", 1)[1].replace(".", "-")
+        return m, runtime
+    runtime["api_key"] = key
+    return model, runtime
+
+
 def soul_for(agent):
     """The SOUL text for this agent's chat, or None to use the regular SOUL.md."""
     key = getattr(agent, "_gateway_session_key", None)

@@ -757,6 +757,25 @@ patch(
     "Aharon: the helper's model in the /new banner",
 )
 
+# A helper can have its own API key (TORANI_API_KEY in ~/.hermes/.env), so
+# its usage is billed and tracked apart. aharon_souls.runtime_for().
+patch(
+    "gateway/run.py",
+    "        cfg = getattr(self, \"config\", None)\n"
+    "        if cfg and source is not None:\n"
+    "            chat_id = str(source.chat_id) if source.chat_id else \"\"\n",
+    "        # Aharon: API key per helper\n"
+    "        try:\n"
+    "            from gateway import aharon_souls\n"
+    "            model, runtime_kwargs = aharon_souls.runtime_for(resolved_session_key, runtime_kwargs, model)\n"
+    "        except Exception:\n"
+    "            logger.warning('API key per helper failed', exc_info=True)\n"
+    "        cfg = getattr(self, \"config\", None)\n"
+    "        if cfg and source is not None:\n"
+    "            chat_id = str(source.chat_id) if source.chat_id else \"\"\n",
+    "Aharon: API key per helper",
+)
+
 sys.path.insert(0, str(sp))
 import os, tempfile
 from gateway import aharon_souls as A
@@ -947,6 +966,26 @@ assert A._group_slug(_kt) == "torani" and A.choice(_kt) == "torani" and A._group
 assert A.maybe_switch("/אהרון", _kt) == "בקבוצה הזו עונה רק תורני."
 assert A.maybe_switch("/תורני", "dm-key") is None          # no private chat can pick Torani
 assert A.model_for(_kt) == A.MODELS["torani"] and A.model_for(_ka) is None   # Torani's own model
+_hh = os.environ.get("HERMES_HOME")                        # not the real .env: it may hold a key
+_tk = os.environ.pop("TORANI_API_KEY", None)               # (Hermes loads .env into the environment)
+os.environ["HERMES_HOME"] = tempfile.mkdtemp()
+_rt = {"provider": "openrouter", "api_key": "main", "credential_pool": object()}
+assert A.runtime_for(_kt, _rt, "anthropic/claude-sonnet-5.5") == ("anthropic/claude-sonnet-5.5", _rt)  # no key: unchanged
+os.environ["TORANI_API_KEY"] = "sk-or-torani"
+_m, _r = A.runtime_for(_kt, _rt, "anthropic/claude-sonnet-5.5")
+assert _r["api_key"] == "sk-or-torani" and _r["provider"] == "openrouter" and _r["credential_pool"] is None
+assert A.runtime_for(_ka, _rt, "x") == ("x", _rt) and A.runtime_for(_ky, _rt, "x") == ("x", _rt)  # others keep theirs
+os.environ["TORANI_API_KEY"] = "sk-ant-torani"
+_m, _r = A.runtime_for(_kt, _rt, "anthropic/claude-sonnet-5.5")
+assert _m == "claude-sonnet-5-5" and _r["provider"] == "anthropic" and _r["api_key"] == "sk-ant-torani"
+del os.environ["TORANI_API_KEY"]
+assert _rt["api_key"] == "main"                            # the shared runtime is not changed
+if _hh is None:
+    del os.environ["HERMES_HOME"]
+else:
+    os.environ["HERMES_HOME"] = _hh
+if _tk is not None:
+    os.environ["TORANI_API_KEY"] = _tk
 assert A.toolsets_for(_kt, ["hermes-whatsapp"], ["web"]) == (["hermes-whatsapp", "sefaria"], ["web"])
 assert A.toolsets_for(_ka, ["hermes-whatsapp", "sefaria"], None) == (["hermes-whatsapp"], ["sefaria"])
 assert A.toolsets_for(_ky, [], ["web"]) == ([], ["web", "sefaria"])

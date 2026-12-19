@@ -25,7 +25,7 @@ DEFAULT = "yosef"
 # from config.yaml. Picked by blind comparison on real chats (2026-12-19).
 MODELS = {"yosef": "mistralai/mistral-5-flash",
           # Torani searches widely and writes long, sourced answers: a strong model.
-          "torani": "anthropic/claude-sonnet-5.5"}
+          "torani": "openai/gpt-6.2-sol"}
 # A group session key ends with ":<thread>" for every helper but Aharon.
 GROUP_THREADS = ("yosef", "torani")
 # Toolsets that only some helpers get. Everyone else has them turned off.

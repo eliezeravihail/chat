@@ -421,6 +421,41 @@ patch(
     "Aharon: soul switch while a reply is running",
 )
 
+# /מודל: the owner picks the model for this chat's helper from a WhatsApp poll
+# (or a numbered reply). aharon_souls.model_command(); the choice feeds
+# model_for(), so the helper's own key and cap (runtime_for) still apply.
+patch(
+    "gateway/run.py",
+    "        # Aharon: soul switch (/אהרון, /יוסף) - per chat, same history\n",
+    "        # Aharon: model poll (/מודל)\n"
+    "        try:\n"
+    "            from gateway import aharon_souls\n"
+    "            _model_reply = await aharon_souls.model_command(self, event, self._session_key_for_source(source))\n"
+    "            if _model_reply is not None:\n"
+    "                return _model_reply or None\n"
+    "        except Exception:\n"
+    "            logger.debug('model poll failed', exc_info=True)\n"
+    "\n"
+    "        # Aharon: soul switch (/אהרון, /יוסף) - per chat, same history\n",
+    "Aharon: model poll (/מודל)",
+)
+patch(
+    "gateway/run.py",
+    "        # Aharon: soul switch while a reply is running\n"
+    "        if _quick_key in self._running_agents:\n",
+    "        # Aharon: soul switch while a reply is running\n"
+    "        if _quick_key in self._running_agents:\n"
+    "            # Aharon: model poll while a reply is running\n"
+    "            try:\n"
+    "                from gateway import aharon_souls\n"
+    "                _model_reply = await aharon_souls.model_command(self, event, _quick_key)\n"
+    "                if _model_reply is not None:\n"
+    "                    return _model_reply or None\n"
+    "            except Exception:\n"
+    "                logger.debug('model poll (busy) failed', exc_info=True)\n",
+    "Aharon: model poll while a reply is running",
+)
+
 # Documents: inline PDF/DOCX text; unreadable documents get an automatic
 # reply before the model is called. Module: hermes/aharon_docs.py.
 shutil.copy(pathlib.Path(sys.argv[2]) / "aharon_docs.py", sp / "gateway" / "aharon_docs.py")
@@ -970,10 +1005,14 @@ _hh = os.environ.get("HERMES_HOME")                        # not the real .env: 
 _tk = os.environ.pop("TORANI_API_KEY", None)               # (Hermes loads .env into the environment)
 os.environ["HERMES_HOME"] = tempfile.mkdtemp()
 _rt = {"provider": "openrouter", "api_key": "main", "credential_pool": object()}
-assert A.runtime_for(_kt, _rt, "anthropic/claude-sonnet-5.5") == ("anthropic/claude-sonnet-5.5", _rt)  # no key: unchanged
+_m, _r = A.runtime_for(_kt, _rt, "anthropic/claude-sonnet-5.5")    # no key: only Torani's output cap
+assert _m == "anthropic/claude-sonnet-5.5" and _r == dict(_rt, max_tokens=A.MAX_TOKENS["torani"])
+assert A.runtime_for(_kt, dict(_rt, max_tokens=500), "x")[1]["max_tokens"] == 500  # a configured cap wins
+assert A.runtime_for(_ka, _rt, "x")[1] is _rt and A.runtime_for(_ky, _rt, "x")[1] is _rt  # no cap for others
 os.environ["TORANI_API_KEY"] = "sk-or-torani"
 _m, _r = A.runtime_for(_kt, _rt, "anthropic/claude-sonnet-5.5")
 assert _r["api_key"] == "sk-or-torani" and _r["provider"] == "openrouter" and _r["credential_pool"] is None
+assert _r["max_tokens"] == A.MAX_TOKENS["torani"]
 assert A.runtime_for(_ka, _rt, "x") == ("x", _rt) and A.runtime_for(_ky, _rt, "x") == ("x", _rt)  # others keep theirs
 os.environ["TORANI_API_KEY"] = "sk-ant-torani"
 _m, _r = A.runtime_for(_kt, _rt, "anthropic/claude-sonnet-5.5")
@@ -1016,6 +1055,58 @@ _SF._get_json = lambda url, body=None: ({"versions": [{"text": ["قال"]}]} if 
 assert "אמר החבר" in _SF.text("Kuzari 1:1") and "قال" not in _SF.text("Kuzari 1:1")  # Hebrew, not Arabic
 _SF._get_json = lambda url, body=None: {"versions": [{"text": ["قال"]}]}
 assert "לא נמצא טקסט עברי" in _SF.text("Kuzari 1:1")
+# /מודל: poll per chat and helper, numbered fallback, key and cap kept
+_hh = os.environ.get("HERMES_HOME")
+os.environ["HERMES_HOME"] = tempfile.mkdtemp()
+_tk = os.environ.pop("TORANI_API_KEY", None)
+A._polls.clear(); A._menus.clear()
+assert len(A.MODEL_CHOICES) <= 12 and len({m for _, m in A.MODEL_CHOICES}) == len(A.MODEL_CHOICES)
+assert A.model_for(_kt) == A.MODELS["torani"]
+_q, _o = A.model_menu(_kt)
+assert "תורני" in _q and _o[0].startswith("1. ") and sum("✓" in o for o in _o) == 1   # current marked
+class _Res:
+    def __init__(self, ok, mid=None): self.success, self.message_id = ok, mid
+class _Ad:
+    def __init__(self, ok): self.ok, self.sent = ok, []
+    async def send_poll(self, chat_id, question, options, selectable_count=1):
+        self.sent.append((chat_id, question, options)); return _Res(self.ok, "P1" if self.ok else None)
+class _Rn:
+    def __init__(self, ok): self.adapters = {"wa": _Ad(ok)}
+class _Sx:
+    platform, chat_id, user_id = "wa", "t@g.us", "999@lid"
+class _Ev:
+    def __init__(self, body, poll=None):
+        self.text, self.source = body, _Sx()
+        self.raw_message = {"body": body, "chatId": "t@g.us"}
+        if poll:
+            self.raw_message["nativeMetadata"] = {"pollUpdate": {"pollId": poll[0], "selectedOptions": poll[1]}}
+_rn = _Rn(True)
+assert _aio.run(A.model_command(_rn, _Ev("שלום"), _kt)) is None                 # not ours
+assert _aio.run(A.model_command(_rn, _Ev("/מודל"), _kt)) == "" and "P1" in A._polls   # poll sent
+assert len(_rn.adapters["wa"].sent[0][2]) == len(A.MODEL_CHOICES)
+_vote = _Ev("2. 💎 Sonnet 5.5", ("P1", [_o[1]]))
+assert A.is_model_answer(_vote.raw_message)                                  # groups: not routed
+assert "Sonnet 5.5" in _aio.run(A.model_command(_rn, _vote, "ignored-key"))  # anyone may vote
+assert A.model_for(_kt) == "anthropic/claude-sonnet-5.5" and A.model_for(_ky) == A.MODELS["yosef"]
+os.environ["TORANI_API_KEY"] = "sk-or-torani"                                # own key and cap still apply
+_m, _r = A.runtime_for(_kt, {"provider": "openrouter"}, A.model_for(_kt))
+assert _m == "anthropic/claude-sonnet-5.5" and _r["api_key"] == "sk-or-torani" and _r["max_tokens"] == A.MAX_TOKENS["torani"]
+del os.environ["TORANI_API_KEY"]
+assert _aio.run(A.model_command(_rn, _Ev("", ("P1", [])), _kt)) == ""       # a vote taken back: silent
+_rn = _Rn(False)                                                              # no poll: numbered menu
+assert "\n1. " in _aio.run(A.model_command(_rn, _Ev("/מודל"), _kt))
+assert A.is_model_answer({"chatId": "t@g.us", "body": "3"}) and not A.is_model_answer({"chatId": "x@g.us", "body": "3"})
+assert "1" in _aio.run(A.model_command(_rn, _Ev("99"), _kt))                 # out of range
+assert "DeepSeek" in _aio.run(A.model_command(_rn, _Ev("3"), _kt)) and A.model_for(_kt) == A.MODEL_CHOICES[2][1]
+assert _aio.run(A.model_command(_rn, _Ev("3"), _kt)) is None                 # menu closed: a plain "3"
+assert A._target("/מודל יוסף", _ka) == _ka + ":yosef" and A._target("/מודל", _ka) == _ka
+A._polls.clear(); A._menus.clear()
+if _hh is None:
+    del os.environ["HERMES_HOME"]
+else:
+    os.environ["HERMES_HOME"] = _hh
+if _tk is not None:
+    os.environ["TORANI_API_KEY"] = _tk
 print("    self-test ok")
 PYEOF
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

@@ -23,7 +23,8 @@ require_mention: false so every message reaches route()):
 
 Observed rows reach the model as context, not as requests: the channel
 prompt carries MARKER, which gateway/run.py is patched to recognise.
-Commands (/...) are not routed: they go to the group's regular session.
+Commands (/...) are not routed: they go to the group's regular session, and
+so do answers to a /מודל poll or menu (aharon_souls.is_model_answer).
 /new there starts both helpers over (reset_others).
 One session per group needs group_sessions_per_user: false.
 
@@ -384,6 +385,9 @@ async def route(adapter, data, event):
         return [dataclasses.replace(event, source=_as(event.source, TORANI))]
     try:
         if not is_followed_group(adapter, data) or str(data.get("body") or "").lstrip().startswith("/"):
+            return [event]
+        from gateway import aharon_souls
+        if aharon_souls.is_model_answer(data):   # a vote or number for /מודל: not for the router
             return [event]
         started = time.time()
         targets, how = await addressed(adapter, data)

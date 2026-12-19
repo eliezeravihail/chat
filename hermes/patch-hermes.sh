@@ -935,6 +935,11 @@ _m = _SF.make_sheet("השולחן", [{"ref": "Exodus 25:23", "heading": "תור�
 _pdf = _m.split("MEDIA:")[1].strip()
 assert pathlib.Path(_pdf).stat().st_size > 1000
 assert "השולחן" in fitz.open(_pdf)[0].get_text()                 # Hebrew text, with the font
+_SF._get_json = lambda url, body=None: ({"versions": [{"text": ["قال"]}]} if "source" in url
+                                        else {"versions": [{"text": ["אמר החבר"]}], "heRef": "כוזרי"})
+assert "אמר החבר" in _SF.text("Kuzari 1:1") and "قال" not in _SF.text("Kuzari 1:1")  # Hebrew, not Arabic
+_SF._get_json = lambda url, body=None: {"versions": [{"text": ["قال"]}]}
+assert "לא נמצא טקסט עברי" in _SF.text("Kuzari 1:1")
 print("    self-test ok")
 PYEOF
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

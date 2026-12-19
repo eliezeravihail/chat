@@ -23,7 +23,9 @@ SOULS = {"אהרון": "aharon", "יוסף": "yosef"}
 DEFAULT = "yosef"
 # Model per helper (OpenRouter id). A helper not listed uses model.default
 # from config.yaml. Picked by blind comparison on real chats (2026-12-19).
-MODELS = {"yosef": "mistralai/mistral-5-flash"}
+MODELS = {"yosef": "mistralai/mistral-5-flash",
+          # Torani searches widely and writes long, sourced answers: a strong model.
+          "torani": "anthropic/claude-sonnet-5.5"}
 # A group session key ends with ":<thread>" for every helper but Aharon.
 GROUP_THREADS = ("yosef", "torani")
 # Toolsets that only some helpers get. Everyone else has them turned off.

@@ -26,6 +26,7 @@ import urllib.request
 SEFARIA = "https://www.sefaria.org"
 MAX_CHARS = 12000
 FONTS = pathlib.Path(__file__).with_name("fonts")
+MAX_QUOTE = 1200   # characters of each source in the PDF; the rest is in the link
 TIMEOUT = 25
 
 
@@ -92,13 +93,33 @@ def search(query, category=None, size=20):
     return _clip("\n".join(lines))
 
 
+_HEBREW = re.compile(r"[\u0590-\u05FF]")
+_ARABIC = re.compile(r"[\u0600-\u06FF]")
+
+
+def _hebrew_version(ref):
+    """(data, version) of the Hebrew text of a source: the Hebrew version first,
+    then the original (which for the Kuzari or Moreh Nevukhim is Arabic)."""
+    data, first = {}, None
+    for which in ("hebrew", "source"):
+        url = f"{SEFARIA}/api/v3/texts/{urllib.parse.quote(ref)}?version={which}&return_format=text_only"
+        try:
+            data = _get_json(url)
+        except Exception:
+            continue
+        for v in data.get("versions") or []:
+            lines = _flatten(v.get("text"))
+            if lines and any(_HEBREW.search(l) for l in lines) and not any(_ARABIC.search(l) for l in lines):
+                return data, v
+            first = first or v
+    return data, None
+
+
 def text(ref):
-    url = f"{SEFARIA}/api/v3/texts/{urllib.parse.quote(ref)}?version=source&return_format=text_only"
-    data = _get_json(url)
-    versions = data.get("versions") or []
-    if not versions:
-        return f'לא נמצא טקסט עבור "{ref}". ' + " ".join(map(str, data.get("warnings") or []))
-    v = versions[0]
+    data, v = _hebrew_version(ref)
+    if not v:
+        return (f'לא נמצא טקסט עברי עבור "{ref}". אל תצטט אותו, או כתוב שלא אומת. '
+                + " ".join(map(str, data.get("warnings") or [])))
     real = data.get("ref") or ref
     return _clip(
         f"{data.get('heRef', '')} (ref: {real}) — {v.get('versionTitle', '')}\n"
@@ -122,11 +143,9 @@ def links(ref, category=None):
 
 
 def _source_text(ref):
-    """(hebrew title, ref, text lines) of a source, from Sefaria."""
-    url = f"{SEFARIA}/api/v3/texts/{urllib.parse.quote(ref)}?version=source&return_format=text_only"
-    data = _get_json(url)
-    versions = data.get("versions") or []
-    lines = _flatten(versions[0].get("text")) if versions else []
+    """(hebrew title, ref, Hebrew text lines) of a source, from Sefaria."""
+    data, v = _hebrew_version(ref)
+    lines = _flatten(v.get("text")) if v else []
     return data.get("heRef") or ref, data.get("ref") or ref, lines
 
 
@@ -143,23 +162,31 @@ def _esc(s):
 
 def sheet_html(title, intro, sources):
     """The sheet as HTML. sources: [(heading, he_ref, ref, lines, note)]."""
-    parts = [f"<h1>{_esc(title)}</h1>"]
+    R = "dir='rtl' style='text-align: right'"
+    parts = [f"<h1 dir='rtl' style='text-align: center'>{_esc(title)}</h1>"]
     if intro:
-        parts.append(f"<p class='intro'>{_esc(intro)}</p>")
+        parts.append(f"<p class='intro' {R}>{_esc(intro)}</p>")
     for i, (heading, he_ref, ref, lines, note) in enumerate(sources, 1):
         if heading:
-            parts.append(f"<h2>{_esc(heading)}</h2>")
-        parts.append(f"<h3>{i}. {_esc(he_ref)}</h3>")
+            parts.append(f"<h2 {R}>{_esc(heading)}</h2>")
+        parts.append(f"<h3 {R}>{_esc(he_ref)} .{i}</h3>")
         if lines:
-            parts.append("<p class='src'>" + "<br/>".join(_esc(re.sub(r'^\d+(:\d+)*\) ', '', l)) for l in lines[:40]) + "</p>")
-            if len(lines) > 40:
-                parts.append("<p class='note'>[המקור קוצר. ההמשך בקישור]</p>")
+            body, used = [], 0
+            for l in lines:
+                l = re.sub(r'^\d+(:\d+)*\) ', '', l)
+                if used + len(l) > MAX_QUOTE and body:
+                    break
+                body.append(l[:MAX_QUOTE])
+                used += len(l)
+            parts.append(f"<p class='src' {R}>" + "<br/>".join(_esc(l) for l in body) + "</p>")
+            if len(body) < len(lines):
+                parts.append(f"<p class='note' {R}>[המקור קוצר. ההמשך בקישור]</p>")
         else:
-            parts.append("<p class='note'>[הטקסט לא נמצא בספריא. לא אומת]</p>")
+            parts.append(f"<p class='note' {R}>[לא נמצא טקסט עברי בספריא. לא אומת]</p>")
         if note:
-            parts.append(f"<p class='note'>{_esc(note)}</p>")
-        parts.append(f"<p class='link' dir='ltr'><a href='{_esc(_link(ref))}'>{_esc(ref)}</a></p>")
-    return "<html><body dir='rtl'>" + "\n".join(parts) + "</body></html>"
+            parts.append(f"<p class='note' {R}>{_esc(note)}</p>")
+        parts.append(f"<p class='link' dir='ltr' style='text-align: left'><a href='{_esc(_link(ref))}'>{_esc(ref)}</a></p>")
+    return "<html><body dir='rtl' style='text-align: right'>" + "\n".join(parts) + "</body></html>"
 
 
 CSS = (

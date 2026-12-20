@@ -160,8 +160,31 @@ def _esc(s):
     return html.escape(str(s or ""))
 
 
-def sheet_html(title, intro, sources):
-    """The sheet as HTML. sources: [(heading, he_ref, ref, lines, note)].
+def _items(value):
+    """A list argument; a single value that came without its list is accepted."""
+    if value in (None, ""):
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def _texts(value):
+    return [t for t in (str(x or "").strip() for x in _items(value)) if t]
+
+
+def _numbers(value):
+    return [int(x) for x in _items(value) if str(x).strip().isdigit()]
+
+
+def _paragraphs(value):
+    return "".join(f"<p>{_esc(t)}</p>" for t in re.split(r"\n+", str(value or "").strip()) if t.strip())
+
+
+def sheet_html(title, intro, sources, answers=None, summary=None):
+    """The sheet as HTML. sources: [(heading, he_ref, ref, lines, note[, questions])].
+
+    Questions are numbered through the whole sheet, so that an answer, which
+    comes after all the sources, can name the questions it answers.
+    answers: [(text, [question numbers])].
 
     The body is dir='rtl' so punctuation, numbers and brackets sit right.
     MuPDF's HTML engine swaps left and right inside an RTL block, so the CSS
@@ -170,7 +193,8 @@ def sheet_html(title, intro, sources):
     parts = [f"<h1>{_esc(title)}</h1>"]
     if intro:
         parts.append(f"<p class='intro'>{_esc(intro)}</p>")
-    for i, (heading, he_ref, ref, lines, note) in enumerate(sources, 1):
+    asked = 0
+    for i, (heading, he_ref, ref, lines, note, *rest) in enumerate(sources, 1):
         if heading:
             parts.append(f"<h2>{_esc(heading)}</h2>")
         parts.append(f"<h3>{i}. {_esc(he_ref)}</h3>")
@@ -190,6 +214,20 @@ def sheet_html(title, intro, sources):
         if note:
             parts.append(f"<p class='note'>{_esc(note)}</p>")
         parts.append(f"<p class='link' dir='ltr'><a href='{_esc(_link(ref))}'>{_esc(ref)}</a></p>")
+        questions = rest[0] if rest else []
+        if questions:
+            parts.append("<div class='q'>" + "".join(
+                f"<p><b>שאלה {n}:</b> {_esc(q)}</p>" for n, q in enumerate(questions, asked + 1)) + "</div>")
+            asked += len(questions)
+    if answers:
+        parts.append("<h2>תשובות</h2>")
+        for body, numbers in answers:
+            if numbers:
+                label = "תשובה לשאלה" if len(numbers) == 1 else "תשובה לשאלות"
+                parts.append(f"<h3>{label} {', '.join(map(str, numbers))}</h3>")
+            parts.append(_paragraphs(body))
+    if str(summary or "").strip():
+        parts.append("<h2>סיכום</h2>" + _paragraphs(summary))
     return "<html><body dir='rtl'>" + "\n".join(parts) + "</body></html>"
 
 
@@ -200,6 +238,8 @@ CSS = (
     "h1 {font-size: 20pt; text-align: center;} h2 {font-size: 15pt; margin-top: 14pt;}"
     "h3 {font-size: 13pt; margin-bottom: 2pt;} p.src {margin-top: 2pt;}"
     "p.note, p.intro {font-size: 11pt;} p.link {font-size: 9pt; text-align: left;}"
+    "div.q {background-color: #e6eef7; color: #1f3a5f; font-size: 11pt; padding: 5pt 10pt; margin: 4pt 0 14pt 0;}"
+    "div.q p {margin: 2pt 0;}"
 )
 
 
@@ -218,7 +258,7 @@ def write_pdf(markup, path):
     writer.close()
 
 
-def make_sheet(title, sources, intro=None):
+def make_sheet(title, sources, intro=None, answers=None, summary=None):
     """Build the PDF; return the reply line that sends it, or an error."""
     if not sources:
         return "אין מקורות לדף."
@@ -233,20 +273,31 @@ def make_sheet(title, sources, intro=None):
             he_ref, real, lines = ref, ref, []
         if not lines:
             missing.append(ref)
-        rows.append((s.get("heading"), he_ref, real, lines, s.get("note")))
+        rows.append((s.get("heading"), he_ref, real, lines, s.get("note"), _texts(s.get("questions"))))
+    total = sum(len(r[5]) for r in rows)
+    replies, unknown = [], set()
+    for a in _items(answers):
+        a = a if isinstance(a, dict) else {"text": a}
+        body, numbers = str(a.get("text") or "").strip(), _numbers(a.get("answers_questions"))
+        unknown |= {n for n in numbers if not 1 <= n <= total}
+        if body:
+            replies.append((body, [n for n in numbers if 1 <= n <= total]))
     name = re.sub(r"[^\w\u0590-\u05FF-]+", "-", str(title or "sources")).strip("-")[:40] or "sources"
     path = _sheets_dir() / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.pdf"
-    write_pdf(sheet_html(title, intro, rows), path)
-    msg = (f"הדף מוכן: {len(rows)} מקורות. כדי לשלוח אותו, כתוב בתשובה שלך את השורה הבאה "
+    write_pdf(sheet_html(title, intro, rows, replies, summary), path)
+    msg = (f"הדף מוכן: {len(rows)} מקורות{f', {total} שאלות' if total else ''}. כדי לשלוח אותו, כתוב בתשובה שלך את השורה הבאה "
            f"בדיוק כמו שהיא, בשורה נפרדת:\nMEDIA:{path}")
     if missing:
         msg += "\nמקורות שלא נמצא להם טקסט (סומנו בדף כלא מאומתים): " + "; ".join(missing)
+    if unknown:
+        msg += f"\nבתשובות צוינו מספרי שאלות שאינם בדף, והם הושמטו: {', '.join(map(str, sorted(unknown)))}"
     return msg
 
 
 def _h_pdf(args, **kw):
     try:
-        return make_sheet(args.get("title"), args.get("sources") or [], args.get("intro"))
+        return make_sheet(args.get("title"), args.get("sources") or [], args.get("intro"),
+                          args.get("answers"), args.get("summary"))
     except Exception as exc:
         return f"שגיאה ביצירת הדף: {type(exc).__name__}: {str(exc)[:200]}"
 
@@ -319,6 +370,9 @@ PDF_SCHEMA = {
         "בונה דף מקורות ב-PDF בעברית ושולח אותו לקבוצה. מקבל כותרת ורשימת מקורות (ref של ספריא), "
         "שולף בעצמו את הטקסט המדויק של כל מקור ומוסיף קישור לספריא. אפשר לחלק את המקורות לפרקים "
         "עם heading (למשל לפי שש השאלות), ולהוסיף לכל מקור הערה קצרה. "
+        "לדף שמסכם לימוד: questions הן השאלות שנשאלו על כל מקור, והן מופיעות מיד אחריו בעיצוב נפרד; "
+        "answers הן התשובות, ו-summary הוא הסיכום שבסוף הדף. השאלות ממוספרות ברצף לאורך כל הדף: "
+        "אם למקור הראשון יש 2 שאלות, השאלה הראשונה של המקור השני היא מספר 3. "
         "אחרי הקריאה, העתק לתשובה שלך את שורת ה-MEDIA שהכלי מחזיר."
     ),
     "parameters": {
@@ -334,10 +388,26 @@ PDF_SCHEMA = {
                         "ref": {"type": "string", "description": "ref של ספריא באנגלית"},
                         "heading": {"type": "string", "description": "אופציונלי: כותרת פרק שנפתח לפני המקור הזה"},
                         "note": {"type": "string", "description": "אופציונלי: שורת הסבר אחרי המקור"},
+                        "questions": {"type": "array", "items": {"type": "string"},
+                                      "description": "אופציונלי: השאלות שנשאלו על המקור הזה, לפי הסדר, בלי מספור"},
                     },
                     "required": ["ref"],
                 },
             },
+            "answers": {
+                "type": "array",
+                "description": "אופציונלי: תשובות שעלו בלימוד. תשובה אחת יכולה לענות על כמה שאלות ממקורות שונים",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "text": {"type": "string", "description": "התשובה"},
+                        "answers_questions": {"type": "array", "items": {"type": "integer"},
+                                              "description": "מספרי השאלות שהתשובה עונה עליהן, לפי המספור הרציף בדף"},
+                    },
+                    "required": ["text"],
+                },
+            },
+            "summary": {"type": "string", "description": "אופציונלי: סיכום שמציג תמונה שלמה לאור כל מה שנלמד"},
         },
         "required": ["title", "sources"],
     },

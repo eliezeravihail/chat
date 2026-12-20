@@ -1092,6 +1092,28 @@ _m = _SF.make_sheet("השולחן", [{"ref": "Exodus 25:23", "heading": "תור�
 _pdf = _m.split("MEDIA:")[1].strip()
 assert pathlib.Path(_pdf).stat().st_size > 1000
 assert "השולחן" in fitz.open(_pdf)[0].get_text()                 # Hebrew text, with the font
+# A study sheet: each source, its questions in a shaded box, then answers and summary
+_m = _SF.make_sheet("לימוד", [{"ref": "A 1", "questions": ["ראשונה", "שנייה"]}, {"ref": "B 1"},
+                              {"ref": "C 1", "questions": ["שלישית"]}],
+                    answers=[{"text": "מענה", "answers_questions": [1, 3, 9]}], summary="תמונה")
+assert "3 מקורות, 3 שאלות" in _m and "הושמטו: 9" in _m        # a number that is not on the sheet
+_pg = fitz.open(_m.split("MEDIA:")[1].split("\n")[0].strip())[0]
+_spans = [(sp_["bbox"], sp_["text"], sp_["size"]) for b in _pg.get_text("dict")["blocks"] for l in b.get("lines", [])
+          for sp_ in l["spans"]]
+def _at(word):
+    hits = [x for x in _spans if word in x[1]]
+    assert hits, (word, [x[1] for x in _spans])
+    return hits[0]
+_order = [_at(w)[0][1] for w in ("ראשונה", "שנייה", "שלישית", "תשובות", "מענה", "סיכום", "תמונה")]
+assert _order == sorted(_order) and len(set(_order)) == len(_order), _order
+_boxes = [d["rect"] for d in _pg.get_drawings() if d.get("fill") and d["rect"].width > 200]
+assert len(_boxes) == 2 and all(any(b.y0 <= _at(w)[0][1] <= b.y1 for b in _boxes) for w in ("ראשונה", "שלישית"))
+assert not any(b.y0 <= _at("מענה")[0][1] <= b.y1 for b in _boxes)          # only questions are shaded
+assert _at("ראשונה")[2] < _at("מענה")[2]                                  # and smaller
+def _right(word):                                                         # right end of the word's line
+    y = _at(word)[0]
+    return max(x[0][2] for x in _spans if abs(x[0][1] - y[1]) < 4 and x[1].strip())
+assert all(_pg.rect.width - 50 - _right(w) < 25 for w in ("ראשונה", "שלישית", "מענה", "תמונה"))   # flush right
 _SF._get_json = lambda url, body=None: ({"versions": [{"text": ["قال"]}]} if "source" in url
                                         else {"versions": [{"text": ["אמר החבר"]}], "heRef": "כוזרי"})
 assert "אמר החבר" in _SF.text("Kuzari 1:1") and "قال" not in _SF.text("Kuzari 1:1")  # Hebrew, not Arabic

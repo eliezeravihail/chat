@@ -1,10 +1,11 @@
 """Sefaria tools for the Torani helper (copied into hermes' plugins/ by patch-hermes.sh).
 
-Three tools on Sefaria's public API, no key needed:
+Tools on Sefaria's public API, no key needed:
 - sefaria_search: full-text search in the whole library
 - sefaria_text: the exact text of a source by its ref, with a link
 - sefaria_links: the sources linked to a ref (commentaries, midrash, halakha...)
 - sefaria_pdf: a source sheet as a Hebrew PDF, sent to the chat as a file
+and torani_study (study.py), which remembers where the chat's study stands.
 
 The PDF uses the David Libre font (OFL), which patch-hermes.sh downloads
 into fonts/ next to this file. Sheets are written to ~/.hermes/torani-sheets/.
@@ -23,6 +24,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from . import study
+
 SEFARIA = "https://www.sefaria.org"
 MAX_CHARS = 12000
 FONTS = pathlib.Path(__file__).with_name("fonts")
@@ -35,7 +38,7 @@ def _clip(s, n=MAX_CHARS):
 
 
 def _strip_html(s):
-    return re.sub(r"<[^>]+>", "", str(s or "")).replace("&nbsp;", " ").strip()
+    return re.sub("[\u00a0\u2009]", " ", html.unescape(re.sub(r"<[^>]+>", "", str(s or "")))).strip()
 
 
 def _flatten(text, prefix=""):
@@ -258,6 +261,16 @@ def write_pdf(markup, path):
     writer.close()
 
 
+def _build_sheet(title, intro, rows, replies, summary):
+    """Write the PDF of these sheet_html() rows; return the line that sends it."""
+    total = sum(len(r[5]) for r in rows)
+    name = re.sub(r"[^\w\u0590-\u05FF-]+", "-", str(title or "sources")).strip("-")[:40] or "sources"
+    path = _sheets_dir() / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.pdf"
+    write_pdf(sheet_html(title, intro, rows, replies, summary), path)
+    return (f"הדף מוכן: {len(rows)} מקורות{f', {total} שאלות' if total else ''}. כדי לשלוח אותו, כתוב בתשובה שלך את השורה הבאה "
+            f"בדיוק כמו שהיא, בשורה נפרדת:\nMEDIA:{path}")
+
+
 def make_sheet(title, sources, intro=None, answers=None, summary=None):
     """Build the PDF; return the reply line that sends it, or an error."""
     if not sources:
@@ -282,11 +295,7 @@ def make_sheet(title, sources, intro=None, answers=None, summary=None):
         unknown |= {n for n in numbers if not 1 <= n <= total}
         if body:
             replies.append((body, [n for n in numbers if 1 <= n <= total]))
-    name = re.sub(r"[^\w\u0590-\u05FF-]+", "-", str(title or "sources")).strip("-")[:40] or "sources"
-    path = _sheets_dir() / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.pdf"
-    write_pdf(sheet_html(title, intro, rows, replies, summary), path)
-    msg = (f"הדף מוכן: {len(rows)} מקורות{f', {total} שאלות' if total else ''}. כדי לשלוח אותו, כתוב בתשובה שלך את השורה הבאה "
-           f"בדיוק כמו שהיא, בשורה נפרדת:\nMEDIA:{path}")
+    msg = _build_sheet(title, intro, rows, replies, summary)
     if missing:
         msg += "\nמקורות שלא נמצא להם טקסט (סומנו בדף כלא מאומתים): " + "; ".join(missing)
     if unknown:
@@ -302,9 +311,23 @@ def _h_pdf(args, **kw):
         return f"שגיאה ביצירת הדף: {type(exc).__name__}: {str(exc)[:200]}"
 
 
+def _session_key():
+    from gateway.session_context import get_session_env
+    return get_session_env("HERMES_SESSION_KEY", "")
+
+
+def _h_study(args, **kw):
+    try:
+        return study.run(_session_key(), args, _source_text,
+                         lambda title, rows, replies, summary: _build_sheet(title, None, rows, replies, summary))
+    except Exception as exc:
+        return f"שגיאה בכלי הלימוד: {type(exc).__name__}: {str(exc)[:200]}"
+
+
 def _safe(fn, args, *keys):
     try:
-        return fn(*(args.get(k) for k in keys))
+        return (study.search_gate(_session_key(), args.get("learner_asked"))
+                or fn(*(args.get(k) for k in keys)))
     except Exception as exc:
         return f"שגיאה בגישה לספריא: {type(exc).__name__}: {str(exc)[:200]}"
 
@@ -318,7 +341,7 @@ def _h_search(args, **kw):
 
 def _h_text(args, **kw):
     ref = str(args.get("ref") or "").strip()
-    return _safe(text, {"ref": ref}, "ref") if ref else "חסר ref."
+    return _safe(text, {**args, "ref": ref}, "ref") if ref else "חסר ref."
 
 
 def _h_links(args, **kw):
@@ -413,11 +436,19 @@ PDF_SCHEMA = {
     },
 }
 
+# Accepted by the three Sefaria tools; see study.search_gate().
+for _schema in (SEARCH_SCHEMA, TEXT_SCHEMA, LINKS_SCHEMA):
+    _schema["parameters"]["properties"]["learner_asked"] = {
+        "type": "boolean",
+        "description": "רק בשלב השאלות של לימוד: true אם הלומד ביקש במפורש תשובה, הסבר או חיפוש. שאלה על המקור אינה בקשה כזו",
+    }
+
 _TOOLS = (
     ("sefaria_search", SEARCH_SCHEMA, _h_search, "🔎"),
     ("sefaria_text", TEXT_SCHEMA, _h_text, "📖"),
     ("sefaria_links", LINKS_SCHEMA, _h_links, "🔗"),
     ("sefaria_pdf", PDF_SCHEMA, _h_pdf, "📄"),
+    ("torani_study", study.SCHEMA, _h_study, "📚"),
 )
 
 

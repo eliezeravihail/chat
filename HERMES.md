@@ -124,6 +124,11 @@ WhatsApp משלימה את רישום המכשיר בדקות הראשונות; 
   הקבוצות תורני לא קיים, ואין פקודה שבוחרת בו.
 - **קובץ:** `~/.hermes/souls/torani.md` (מ-`TORANI.md` בריפו):
   `install -m 600 TORANI.md ~/.hermes/souls/torani.md`.
+- **מהלך הלימוד:** הכלי `torani_study` (`hermes/sefaria/study.py`) זוכר לכל קבוצה את
+  השלב, המקור הנוכחי, השאלות והתשובות, ב-`~/.hermes/torani-study/`. לפני כל הודעה
+  תורני מקבל את המצב ואת כללי השלב הנוכחי בלבד. הכללים: `torani-skills/*.md` בריפו,
+  ו-`patch-hermes.sh` מעתיק אותם ל-`~/.hermes/souls/torani-skills/` (שינוי בהם חל מההודעה
+  הבאה). `/new` סוגר את הלימוד; האחרון נשמר בקובץ `.prev.json`.
 - **ספריא:** רק לתורני יש שלושה כלים: חיפוש בספריא, שליפת טקסט מדויק עם קישור,
   ומפרשים ומקורות מקושרים. הם בפלאגין `hermes/sefaria`, ו-`toolsets_for()` ב-
   `aharon_souls.py` מדליק את ה-toolset `sefaria` רק לסשן של תורני ומכבה אותו לכל השאר.

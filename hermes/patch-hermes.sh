@@ -53,6 +53,10 @@
 #      off for everyone else. /model in its group changes only Torani.
 #      sefaria_pdf builds a Hebrew source sheet (pymupdf + David Libre font)
 #      and the reply sends it with a MEDIA: line.
+#      torani_study (hermes/sefaria/study.py) keeps the stage, sources,
+#      questions and answers of the chat's study. Every turn gets that state and
+#      the rules of its stage only (torani-skills/*.md, installed to
+#      ~/.hermes/souls/torani-skills/); /new clears it.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -90,6 +94,11 @@ mkdir -p "$FONTS"
 for f in DavidLibre-Regular.ttf DavidLibre-Bold.ttf OFL.txt; do
   [ -s "$FONTS/$f" ] || curl -fsSL -o "$FONTS/$f" "https://raw.githubusercontent.com/google/fonts/main/ofl/davidlibre/$f"
 done
+
+echo "==> Torani's stage rules"
+SKILLS_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../torani-skills" && pwd)"
+install -d -m 700 "$HOME/.hermes/souls/torani-skills"
+install -m 600 "$SKILLS_SRC"/*.md "$HOME/.hermes/souls/torani-skills/"
 
 echo "==> patch 3-5: audio transcription, orphan think tag, Groq language"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -758,6 +767,50 @@ patch(
     "Aharon: toolsets per helper in background tasks",
 )
 
+# The study's state and the rules of its stage come right before the learner's
+# message, for this call only: the stored message stays as it was written.
+patch(
+    "gateway/run.py",
+    "                _conversation_kwargs = {\n"
+    "                    \"conversation_history\": agent_history,\n",
+    "                # Aharon: Torani's study state before the message\n"
+    "                _study_added = False\n"
+    "                try:\n"
+    "                    from plugins.sefaria import study as _torani_study\n"
+    "                    _with_study = _torani_study.wrap(session_key, _api_run_message)\n"
+    "                    _study_added = _with_study is not _api_run_message\n"
+    "                    _api_run_message = _with_study\n"
+    "                except Exception:\n"
+    "                    logger.warning('Torani study state failed', exc_info=True)\n"
+    "                _conversation_kwargs = {\n"
+    "                    \"conversation_history\": agent_history,\n",
+    "Aharon: Torani's study state before the message",
+)
+patch(
+    "gateway/run.py",
+    "                elif observed_group_context:\n"
+    "                    _conversation_kwargs[\"persist_user_message\"] = message\n",
+    "                elif observed_group_context or _study_added:  # Aharon: store the message without the study state\n"
+    "                    _conversation_kwargs[\"persist_user_message\"] = message\n",
+    "Aharon: store the message without the study state",
+)
+patch(
+    "gateway/run.py",
+    "        self._clear_session_boundary_security_state(session_key)\n"
+    "        logger.debug(\n"
+    "            \"Cleared conversation scope",
+    "        self._clear_session_boundary_security_state(session_key)\n"
+    "        # Aharon: a new conversation ends Torani's study\n"
+    "        try:\n"
+    "            from plugins.sefaria import study as _torani_study\n"
+    "            _torani_study.clear(session_key)\n"
+    "        except Exception:\n"
+    "            logger.warning('could not clear the Torani study', exc_info=True)\n"
+    "        logger.debug(\n"
+    "            \"Cleared conversation scope",
+    "Aharon: a new conversation ends Torani's study",
+)
+
 # The /new banner showed config.yaml's model, also in a chat whose helper runs
 # on its own model (Torani, Yosef). Show the helper's model.
 patch(
@@ -1084,7 +1137,7 @@ assert "torani" not in _tor("שלום")                         # an unlisted gr
 from tools.registry import registry as _reg
 from hermes_cli.plugins import discover_plugins as _dp
 _dp()
-assert {"sefaria_search", "sefaria_text", "sefaria_links", "sefaria_pdf"} <= set(_reg._tools), "sefaria plugin not loaded"
+assert {"sefaria_search", "sefaria_text", "sefaria_links", "sefaria_pdf", "torani_study"} <= set(_reg._tools), "sefaria plugin not loaded"
 import plugins.sefaria as _SF
 os.environ["HERMES_HOME"] = tempfile.mkdtemp()
 _SF._source_text = lambda ref: ("שמות כה, כג", ref, ["וְעָשִׂיתָ שֻׁלְחָן עֲצֵי שִׁטִּים"])
@@ -1114,6 +1167,67 @@ def _right(word):                                                         # righ
     y = _at(word)[0]
     return max(x[0][2] for x in _spans if abs(x[0][1] - y[1]) < 4 and x[1].strip())
 assert all(_pg.rect.width - 50 - _right(w) < 25 for w in ("ראשונה", "שלישית", "מענה", "תמונה"))   # flush right
+# The study tracker: state, the rules of the current stage only, /new
+from gateway.session_context import set_session_vars as _ssv, clear_session_vars as _csv
+from plugins.sefaria import study as _Y
+_skills = pathlib.Path(os.environ["HERMES_HOME"]) / "souls" / "torani-skills"
+shutil.copytree(pathlib.Path(sys.argv[2]).parent / "torani-skills", _skills)
+_rule = {k: (_skills / f).read_text(encoding="utf-8").strip() for k, f in _Y.SKILLS.items()}
+def _only(stage, text): return _rule[stage] in text and not any(r_ in text for k, r_ in _rule.items() if k != stage)
+assert _only("collect", _Y.wrap(_kt, "שלום")) and _Y.wrap(_kt, "שלום").endswith("\nשלום")
+for _other in (_ka, _ky, "agent:main:whatsapp:dm:972", "x:dm:torani", None):     # Torani's chat only
+    _msg = ["m"]
+    assert _Y.wrap(_other, _msg) is _msg and _Y.context(_other) is None
+_tok = _ssv(session_key=_kt)                                  # the key as a live tool call sees it
+def _y(action, **kw): return _reg.dispatch("torani_study", dict(action=action, **kw))
+assert "לא בוצע" in _y("status") and not _Y._path(_kt).exists()
+_src_texts = {"A 1": ["וְעָשִׂ֥יתָ מְנֹרַ֖ת זָהָ֣ב טָה֑וֹר מִקְשָׁ֞ה"], "B 1": ["1) זהב וכסף", "2) הרבה מאוד"]}
+_plug = sys.modules[_reg._tools["torani_study"].handler.__module__]              # the loaded plugin itself
+_plug._source_text = lambda ref: ("מקור " + ref, ref, _src_texts.get(ref, []))
+_r = _y("start", topic="זהב", sources=[{"ref": "A 1", "text_excerpt": "ועשית מנרת זהב"},
+                                       {"ref": "B 1", "text_excerpt": "ציטוט מומצא"}, {"ref": "C 1", "text_excerpt": "x"}])
+assert "ועשית מנרת זהב" in _r and "לא נכנסו: C 1" in _r and "הוחלף בטקסט המקורי: מקור B 1" in _r, _r
+assert "מקור 1 מתוך 2" in _r and "אביא אותם אחד אחד" in _r and _only("sources", _r)
+assert _Y.load(_kt)["sources"][1]["text"] == "זהב וכסף הרבה מאוד"                # never an invented quote
+assert _Y._source_list('[{"ref": "A 1", "text_excerpt": "ת"ר נר"}, {"ref": "B 1", "text_excerpt": "ב"}]') == [
+    {"ref": "A 1", "text_excerpt": 'ת"ר נר'}, {"ref": "B 1", "text_excerpt": "ב"}]   # broken JSON from a model
+assert _Y._source_list('[{"ref": "A 1"}]') == [{"ref": "A 1"}] == _Y._source_list(["A 1"])
+assert _SF._strip_html("כל&thinsp;׀&nbsp;<b>נדיב</b>") == "כל ׀ נדיב"
+_hits = []
+_plug.search = lambda *a: _hits.append(a) or "תוצאות"
+assert "add_question" in _reg.dispatch("sefaria_search", {"query": "זהב"}) and not _hits   # a question is not a search
+assert _reg.dispatch("sefaria_search", {"query": "זהב", "learner_asked": True}) == "תוצאות"
+_r = _y("next_source")
+assert "מקור 2 מתוך 2" in _r and "אביא אותם" not in _r and "האחרון" in _y("next_source")
+assert "שאלה 1 נשמרה" in _y("add_question", text="למה זהב?") and "שאלה 1 נשמרה" in _y("add_question", text="למה זהב")
+assert "ממתינה" in _y("add_question", text="למה כסף?", by="torani")
+assert "לא בוצע" in _y("approve_question", id=2)              # the learner hasn't seen it yet
+_Y.wrap(_kt, "כן")                                            # the learner's next message
+assert "שאלה 2 נשמרה" in _y("approve_question", id=2)
+assert _Y.clean_reply("שאלה 1 נשמרה.\n\n[לעיניך בלבד]\n" + _Y._where(_Y.load(_kt))) == "שאלה 1 נשמרה."
+assert _Y.clean_reply("*מקור 2 מתוך 10*\nטקסט") == "*מקור 2 מתוך 10*\nטקסט"
+assert "ממתינה" in _y("add_question", text="לא אושרה", by="torani")
+assert "שאלה 4 נשמרה" in _y("add_question", text="למה מקשה?", source_n=1)
+assert "כהצעה" in _y("add_answer", text="כי אינו מחליד", question_ids=[1, 4], by="learner")
+assert "לא בוצע" in _y("add_answer", text="x", question_ids=[9]) and "לא בוצע" in _y("goto_source", source_n=7)
+_c = _Y.context(_kt)
+assert "שאלה 4 (מקור 1): למה מקשה?" in _c and "מקור 2 מתוך 2" in _c and "שאלות שמורות: 3" in _c and _only("sources", _c)
+assert "לא בוצע" in _y("start", topic="אחר", sources=[{"ref": "A 1"}]) and _Y.load(_kt)["topic"] == "זהב"
+assert _only("answers", _y("set_stage", stage="answers")) and "מוסכמת" in _y("agree_answer", id=1)
+assert "שאלות פתוחות: 2" in _y("status") and _reg.dispatch("sefaria_search", {"query": "זהב"}) == "תוצאות"
+assert _only("sheet", _y("set_stage", stage="sheet")) and "חסר summary" in _y("make_sheet")
+_r = _y("make_sheet", summary="תמונה שלמה")
+_tx = "".join(p_.get_text() for p_ in fitz.open(_r.split("MEDIA:")[1].split("\n")[0].strip()))
+assert "2 מקורות, 3 שאלות" in _r and "אושרה" not in _tx, _tx
+assert _tx.index("למה מקשה") < _tx.index("למה זהב") < _tx.index("מחליד") < _tx.index("תמונה"), _tx  # by source
+from gateway.run import GatewayRunner as _GR
+_gr = object.__new__(_GR)
+_gr._clear_conversation_scope(_ka, reason="t")
+assert _Y.load(_kt)                                           # another chat's /new leaves the study
+_gr._clear_conversation_scope(_kt, reason="t")                # what /new calls
+assert _Y.load(_kt) is None and _only("collect", _Y.context(_kt))
+_csv(_tok)
+assert "רק בקבוצה של תורני" in _y("status")
 _SF._get_json = lambda url, body=None: ({"versions": [{"text": ["قال"]}]} if "source" in url
                                         else {"versions": [{"text": ["אמר החבר"]}], "heRef": "כוזרי"})
 assert "אמר החבר" in _SF.text("Kuzari 1:1") and "قال" not in _SF.text("Kuzari 1:1")  # Hebrew, not Arabic

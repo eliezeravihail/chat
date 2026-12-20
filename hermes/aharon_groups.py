@@ -430,7 +430,8 @@ def after_reply(runner, source, response):
         return response
     slug = _slug_of(source)
     if slug not in HELPERS:
-        return response  # Torani is alone in its group: no label, nobody to share with
+        from plugins.sefaria import study
+        return study.clean_reply(response)  # Torani is alone in its group: no label, nobody to share with
     name = HELPERS[slug]
     _remember_line(str(source.chat_id), f"[{name}] {response}")
     asked = _asked.get((str(source.chat_id), slug))

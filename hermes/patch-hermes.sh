@@ -421,16 +421,18 @@ patch(
     "Aharon: soul switch while a reply is running",
 )
 
-# /מודל: the owner picks the model for this chat's helper from a WhatsApp poll
-# (or a numbered reply). aharon_souls.model_command(); the choice feeds
+# /מודל: anyone in the chat picks the model for its helper from a numbered
+# menu. aharon_souls.model_command(); the choice feeds
 # model_for(), so the helper's own key and cap (runtime_for) still apply.
+_run = sp / "gateway/run.py"                              # installed with the poll version
+_run.write_text(_run.read_text().replace("aharon_souls.model_command(self, event, ", "aharon_souls.model_command(event, "))
 patch(
     "gateway/run.py",
     "        # Aharon: soul switch (/אהרון, /יוסף) - per chat, same history\n",
     "        # Aharon: model poll (/מודל)\n"
     "        try:\n"
     "            from gateway import aharon_souls\n"
-    "            _model_reply = await aharon_souls.model_command(self, event, self._session_key_for_source(source))\n"
+    "            _model_reply = await aharon_souls.model_command(event, self._session_key_for_source(source))\n"
     "            if _model_reply is not None:\n"
     "                return _model_reply or None\n"
     "        except Exception:\n"
@@ -448,7 +450,7 @@ patch(
     "            # Aharon: model poll while a reply is running\n"
     "            try:\n"
     "                from gateway import aharon_souls\n"
-    "                _model_reply = await aharon_souls.model_command(self, event, _quick_key)\n"
+    "                _model_reply = await aharon_souls.model_command(event, _quick_key)\n"
     "                if _model_reply is not None:\n"
     "                    return _model_reply or None\n"
     "            except Exception:\n"
@@ -1095,53 +1097,36 @@ _SF._get_json = lambda url, body=None: ({"versions": [{"text": ["قال"]}]} if 
 assert "אמר החבר" in _SF.text("Kuzari 1:1") and "قال" not in _SF.text("Kuzari 1:1")  # Hebrew, not Arabic
 _SF._get_json = lambda url, body=None: {"versions": [{"text": ["قال"]}]}
 assert "לא נמצא טקסט עברי" in _SF.text("Kuzari 1:1")
-# /מודל: poll per chat and helper, numbered fallback, key and cap kept
+# /מודל: numbered menu per chat and helper; key and cap kept
 _hh = os.environ.get("HERMES_HOME")
 os.environ["HERMES_HOME"] = tempfile.mkdtemp()
 _tk = os.environ.pop("TORANI_API_KEY", None)
-A._polls.clear(); A._menus.clear()
-assert len(A.MODEL_CHOICES) <= 12 and len({m for _, m in A.MODEL_CHOICES}) == len(A.MODEL_CHOICES)
-assert A.model_for(_kt) == A.MODELS["torani"]
-_q, _o = A.model_menu(_kt)
-assert "תורני" in _q and _o[0].startswith("1. ") and sum("✓" in o for o in _o) == 1   # current marked
-assert "פועל כעת: 💎 GPT-6.2 Sol" in _q and _o[0].endswith("✓ פועל כעת")                # and named
-class _Res:
-    def __init__(self, ok, mid=None): self.success, self.message_id = ok, mid
-class _Ad:
-    def __init__(self, ok): self.ok, self.sent = ok, []
-    async def send_poll(self, chat_id, question, options, selectable_count=1):
-        self.sent.append((chat_id, question, options)); return _Res(self.ok, "P1" if self.ok else None)
-class _Rn:
-    def __init__(self, ok): self.adapters = {"wa": _Ad(ok)}
-class _Sx:
-    platform, chat_id, user_id = "wa", "t@g.us", "999@lid"
+A._menus.clear()
 class _Ev:
-    def __init__(self, body, poll=None):
-        self.text, self.source = body, _Sx()
-        self.raw_message = {"body": body, "chatId": "t@g.us"}
-        if poll:
-            self.raw_message["nativeMetadata"] = {"pollUpdate": {"pollId": poll[0], "selectedOptions": poll[1]}}
-_rn = _Rn(True)
-assert _aio.run(A.model_command(_rn, _Ev("שלום"), _kt)) is None                 # not ours
-assert _aio.run(A.model_command(_rn, _Ev("/מודל"), _kt)) == "" and "P1" in A._polls   # poll sent
-assert len(_rn.adapters["wa"].sent[0][2]) == len(A.MODEL_CHOICES)
-_vote = _Ev("2. 💎 Sonnet 5.5", ("P1", [_o[1]]))
-assert A.is_model_answer(_vote.raw_message)                                  # groups: not routed
-assert "Sonnet 5.5" in _aio.run(A.model_command(_rn, _vote, "ignored-key"))  # anyone may vote
+    def __init__(self, body, chat="t@g.us"):
+        self.text = "[רות]\n" + body                     # groups: the sender's name is added
+        self.source = type("S", (), {"chat_id": chat})()
+        self.raw_message = {"body": body, "chatId": chat}
+def _mc(body, key=_kt, chat="t@g.us"): return _aio.run(A.model_command(_Ev(body, chat), key))
+assert _mc("שלום") is None and _mc("3") is None            # no menu open: ordinary messages
+_menu = _mc("/מודל").split("\n")
+assert _menu[0] == "באיזה מודל יענה תורני כאן?" and _menu[1] == "פועל כעת: 💎 GPT-6.2 Sol"
+assert _menu[3] == A.RLM + "1. 💎 GPT-6.2 Sol ✓" and _menu[-1] == "ענה במספר"
+assert len([l for l in _menu if l.startswith(A.RLM)]) == len(A.MODEL_CHOICES)
+assert A.is_model_answer({"chatId": "t@g.us", "body": "2"}) and not A.is_model_answer({"chatId": "x@g.us", "body": "2"})
+assert _mc("99") is None and _mc("0") is None and _mc("2 שאלות") is None and _mc("2", chat="x@g.us") is None
+assert _mc(" 2. ") == "מעכשיו תורני עונה כאן עם 💎 Sonnet 5.5."
 assert A.model_for(_kt) == "anthropic/claude-sonnet-5.5" and A.model_for(_ky) == A.MODELS["yosef"]
-os.environ["TORANI_API_KEY"] = "sk-or-torani"                                # own key and cap still apply
+assert _mc("3") is None                                    # answered: the menu is closed
+os.environ["TORANI_API_KEY"] = "sk-or-torani"              # own key and cap still apply
 _m, _r = A.runtime_for(_kt, {"provider": "openrouter"}, A.model_for(_kt))
 assert _m == "anthropic/claude-sonnet-5.5" and _r["api_key"] == "sk-or-torani" and _r["max_tokens"] == A.MAX_TOKENS["torani"]
 del os.environ["TORANI_API_KEY"]
-assert _aio.run(A.model_command(_rn, _Ev("", ("P1", [])), _kt)) == ""       # a vote taken back: silent
-_rn = _Rn(False)                                                              # no poll: numbered menu
-assert "\n1. " in _aio.run(A.model_command(_rn, _Ev("/מודל"), _kt))
-assert A.is_model_answer({"chatId": "t@g.us", "body": "3"}) and not A.is_model_answer({"chatId": "x@g.us", "body": "3"})
-assert "1" in _aio.run(A.model_command(_rn, _Ev("99"), _kt))                 # out of range
-assert "DeepSeek" in _aio.run(A.model_command(_rn, _Ev("3"), _kt)) and A.model_for(_kt) == A.MODEL_CHOICES[2][1]
-assert _aio.run(A.model_command(_rn, _Ev("3"), _kt)) is None                 # menu closed: a plain "3"
-assert A._target("/מודל יוסף", _ka) == _ka + ":yosef" and A._target("/מודל", _ka) == _ka
-A._polls.clear(); A._menus.clear()
+assert "יוסף" in _mc("/מודל יוסף", _ka, "g@g.us") and "יוסף" in _mc("11", _ka, "g@g.us")
+assert A.model_for(_ky) == A.MODEL_CHOICES[10][1] and A.model_for(_ka) is None
+_mc("/מודל"); A._menus["t@g.us"] = (_kt, 0)                # an old menu: the number is a message
+assert _mc("2") is None
+A._menus.clear()
 if _hh is None:
     del os.environ["HERMES_HOME"]
 else:

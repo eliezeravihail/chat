@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import time
 
 # command word -> slug. "aharon" means the regular SOUL.md.
@@ -30,8 +31,8 @@ MODELS = {"yosef": "mistralai/mistral-5-flash",
 # the model's full output (128k) on every call and refuses (402) once the
 # balance is low, and Hermes falls back to a weaker model mid-answer.
 MAX_TOKENS = {"torani": 8000}
-# /מודל: anyone in the chat picks the model for its helper from a poll (or a
-# numbered reply). The choice is stored per chat and helper in
+# /מודל: anyone in the chat picks the model for its helper from a numbered
+# menu. The choice is stored per chat and helper in
 # souls/models.json and returned by model_for(), so runtime_for() still adds
 # the helper's own key and cap (a Hermes /model override would bypass them).
 # Three tiers, top to free; every id passed a tool-call test (2026-12-19).
@@ -180,9 +181,9 @@ def _default_model():
         return None
 
 
-# Polls and numbered menus waiting for the owner's answer (in memory: lost on restart).
-_polls = {}   # poll id -> (chat id, session key, time)
+# Menus waiting for a number (in memory: lost on restart).
 _menus = {}   # chat id -> (session key, time)
+RLM = "\u200f"  # a line with only a number and a Latin name would be laid out left to right
 
 
 def _target(text, session_key):
@@ -196,15 +197,13 @@ def _target(text, session_key):
 
 
 def model_menu(session_key):
-    """(question, options) for this chat's helper; the current model is marked."""
+    """The menu text for this chat's helper; names and marks the current model."""
     current = model_for(session_key) or _default_model()
-    name = NAMES.get(choice(session_key), "")
-    options = [f"{i}. {label}" + (" ✓ פועל כעת" if model == current else "")
-               for i, (label, model) in enumerate(MODEL_CHOICES, 1)]
     now = next((label for label, model in MODEL_CHOICES if model == current), current or "ברירת המחדל")
-    question = (f"באיזה מודל יענה {name} כאן?\nפועל כעת: {now}"
-                f"\n(אפשר גם לענות במספר 1–{len(options)})")
-    return question, options
+    lines = [f"באיזה מודל יענה {NAMES.get(choice(session_key), '')} כאן?", f"פועל כעת: {now}", ""]
+    lines += [f"{RLM}{i}. {label}" + (" ✓" if model == current else "")
+              for i, (label, model) in enumerate(MODEL_CHOICES, 1)]
+    return "\n".join(lines + ["", "ענה במספר"])
 
 
 def _pick(session_key, index):
@@ -220,64 +219,41 @@ def _body(event):
     return str(getattr(event, "text", "") or "")
 
 
-def is_model_answer(data):
-    """True for a vote on our /מודל poll, or a numbered reply to an open menu.
+def _menu_number(chat_id, text):
+    """The number answering this chat's open menu, or None.
 
-    aharon_groups.route() sends these to the group's regular session unrouted.
+    Only a number on the list counts; anything else is an ordinary message.
     """
-    try:
-        upd = ((data.get("nativeMetadata") or {}).get("pollUpdate") or {})
-        if upd.get("pollId") in _polls:
-            return True
-        menu = _menus.get(str(data.get("chatId") or ""))
-        body = str(data.get("body") or "").strip()
-        return bool(menu and body.isdigit() and time.time() - menu[1] < MENU_TTL)
-    except Exception:
-        return False
+    menu = _menus.get(str(chat_id or ""))
+    if not menu or time.time() - menu[1] >= MENU_TTL:
+        return None
+    m = re.fullmatch(r"([0-9]{1,2})[.)]?", str(text or "").strip(" \t\r\n\u200e\u200f"))
+    n = int(m.group(1)) if m else 0
+    return n if 1 <= n <= len(MODEL_CHOICES) else None
 
 
-async def model_command(runner, event, session_key):
-    """Handle /מודל and its answers. A reply text, "" (handled, say nothing) or None.
+def is_model_answer(data):
+    """True for a number answering an open /מודל menu: aharon_groups.route()
+    sends it to the group's regular session, unrouted."""
+    return _menu_number(data.get("chatId"), data.get("body")) is not None
+
+
+async def model_command(event, session_key):
+    """The reply to /מודל or to a number answering its menu; None for anything else.
 
     No eviction: the model is part of the cached agent's signature, so the
     next turn builds a new agent (and a running reply is left alone)."""
     text = _body(event).strip()
-    source = getattr(event, "source", None)
-    chat_id = str(getattr(source, "chat_id", "") or "")
-    raw = getattr(event, "raw_message", None)
-    raw = raw if isinstance(raw, dict) else {}
-    upd = ((raw.get("nativeMetadata") or {}).get("pollUpdate") or {})
-    poll_id = upd.get("pollId")
-    if poll_id and poll_id in _polls:                    # a vote on our poll
-        _, target, _t = _polls[poll_id]
-        chosen = [str(o) for o in (upd.get("selectedOptions") or [])]
-        if not chosen:
-            return ""                                    # a vote taken back
-        num = chosen[0].split(".", 1)[0].strip()
-        if not num.isdigit() or not 1 <= int(num) <= len(MODEL_CHOICES):
-            return ""
-        _menus.pop(chat_id, None)
-        return _pick(target, int(num) - 1)
-    menu = _menus.get(chat_id)
-    if menu and text.isdigit() and time.time() - menu[1] < MENU_TTL:   # a numbered reply
-        if not 1 <= int(text) <= len(MODEL_CHOICES):
-            return f"צריך מספר בין 1 ל־{len(MODEL_CHOICES)}."
-        _menus.pop(chat_id, None)
-        return _pick(menu[0], int(text) - 1)
+    chat_id = str(getattr(getattr(event, "source", None), "chat_id", "") or "")
+    number = _menu_number(chat_id, text)
+    if number:
+        target, _ = _menus.pop(chat_id)
+        return _pick(target, number - 1)
     if text != MODEL_COMMAND and not text.startswith(MODEL_COMMAND + " "):
         return None
     target = _target(text, session_key)
-    question, options = model_menu(target)
     _menus[chat_id] = (target, time.time())
-    try:
-        adapter = runner.adapters.get(source.platform)
-        result = await adapter.send_poll(chat_id, question, options, selectable_count=1)
-        if getattr(result, "success", False) and getattr(result, "message_id", None):
-            _polls[result.message_id] = (chat_id, target, time.time())
-            return ""
-    except Exception:
-        pass
-    return question + "\n" + "\n".join(options)        # no poll: a numbered menu
+    return model_menu(target)
 
 
 def toolsets_for(session_key, enabled, disabled):

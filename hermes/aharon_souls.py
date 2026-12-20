@@ -201,7 +201,8 @@ def model_menu(session_key):
     current = model_for(session_key) or _default_model()
     now = next((label for label, model in MODEL_CHOICES if model == current), current or "ברירת המחדל")
     lines = [f"באיזה מודל יענה {NAMES.get(choice(session_key), '')} כאן?", f"פועל כעת: {now}", ""]
-    lines += [f"{RLM}{i}. {label}" + (" ✓" if model == current else "")
+    # The second mark keeps 🆓, a left-to-right character, next to the number.
+    lines += [f"{RLM}{i}. {label.replace(' ', ' ' + RLM, 1)}" + (" ✓" if model == current else "")
               for i, (label, model) in enumerate(MODEL_CHOICES, 1)]
     return "\n".join(lines + ["", "ענה במספר"])
 

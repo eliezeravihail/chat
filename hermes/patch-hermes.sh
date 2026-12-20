@@ -1111,7 +1111,7 @@ def _mc(body, key=_kt, chat="t@g.us"): return _aio.run(A.model_command(_Ev(body,
 assert _mc("שלום") is None and _mc("3") is None            # no menu open: ordinary messages
 _menu = _mc("/מודל").split("\n")
 assert _menu[0] == "באיזה מודל יענה תורני כאן?" and _menu[1] == "פועל כעת: 💎 GPT-6.2 Sol"
-assert _menu[3] == A.RLM + "1. 💎 GPT-6.2 Sol ✓" and _menu[-1] == "ענה במספר"
+assert _menu[3].replace(A.RLM, "") == "1. 💎 GPT-6.2 Sol ✓" and _menu[-1] == "ענה במספר"
 assert len([l for l in _menu if l.startswith(A.RLM)]) == len(A.MODEL_CHOICES)
 assert A.is_model_answer({"chatId": "t@g.us", "body": "2"}) and not A.is_model_answer({"chatId": "x@g.us", "body": "2"})
 assert _mc("99") is None and _mc("0") is None and _mc("2 שאלות") is None and _mc("2", chat="x@g.us") is None

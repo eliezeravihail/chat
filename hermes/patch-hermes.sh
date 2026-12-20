@@ -811,6 +811,46 @@ patch(
     "Aharon: API key per helper",
 )
 
+# Poll votes. The bridge credited a vote to the poll's author (the bot itself,
+# from pollCreationMessageKey), so the gateway refused it as an unauthorized
+# user. Credit the person, and the chat, the vote message really came from.
+patch(
+    B,
+    "function enqueuePollUpdateEvent({ key, update, selectedOptions, aggregation }) {\n",
+    "// Aharon: a vote belongs to the voter, not to the poll's author\n"
+    "function pollVoteKey(pollKey, chatId, senderId) {\n"
+    "  return { ...pollKey, remoteJid: chatId || pollKey.remoteJid, participant: senderId || pollKey.participant };\n"
+    "}\n"
+    "\n"
+    "function enqueuePollUpdateEvent({ key, update, selectedOptions, aggregation }) {\n",
+    "Aharon: a vote belongs to the voter",
+)
+patch(
+    B,
+    "          key: { ...pollKey, remoteJid: pollKey.remoteJid || chatId, participant: pollKey.participant || senderId },\n",
+    "          key: pollVoteKey(pollKey, chatId, senderId),  // Aharon: credit the voter\n",
+    "Aharon: credit the voter",
+)
+# Going back to an option chosen before is a new vote, not a duplicate.
+patch(
+    B,
+    "  const dedupeId = `poll:${pollId}:${senderId}:${selectedOptions.join('|')}`;\n",
+    "  // Aharon: the same option again, later, is a new vote\n"
+    "  const dedupeId = `poll:${pollId}:${senderId}:${selectedOptions.join('|')}:${update?.pollUpdates?.[0]?.senderTimestampMs || ''}`;\n",
+    "Aharon: the same option again, later",
+)
+# Text batching joins quick messages into the first one; two quick votes would
+# keep only the first. Votes go straight through, so the last one counts.
+patch(
+    WA,
+    "                                if event.message_type == MessageType.TEXT:\n"
+    "                                    self._enqueue_text_event(event)\n",
+    "                                # Aharon: votes are not batched\n"
+    "                                if event.message_type == MessageType.TEXT and msg_data.get(\"mediaType\") != \"poll_update\":\n"
+    "                                    self._enqueue_text_event(event)\n",
+    "Aharon: votes are not batched",
+)
+
 sys.path.insert(0, str(sp))
 import os, tempfile
 from gateway import aharon_souls as A
@@ -1108,6 +1148,31 @@ else:
     os.environ["HERMES_HOME"] = _hh
 if _tk is not None:
     os.environ["TORANI_API_KEY"] = _tk
+# A vote reaches Python as the voter's, and voting again for the same option counts
+import json as _js, subprocess as _sp
+_bjs = (sp / B).read_text()
+def _fn(name):
+    i = _bjs.index("function " + name + "(")
+    return _bjs[i:_bjs.index("\n}\n", i) + 3]
+_node = shutil.which("node") or str(pathlib.Path.home() / ".hermes/node/bin/node")
+_js_test = """
+const messageQueue = [], MAX_QUEUE_SIZE = 100, WHATSAPP_DEBUG = false;
+const normalizeWhatsAppId = v => v, recentlySentIds = new Set(['P']);
+const _seen = new Set(), recentlyProcessedPollUpdates = { has: x => _seen.has(x), remember: x => _seen.add(x) };
+""" + _fn("pollVoteKey") + _fn("enqueuePollUpdateEvent") + """
+const vote = (chat, opts, ts) => enqueuePollUpdateEvent({
+  key: pollVoteKey({ id: 'P', remoteJid: 'bot@lid', participant: 'bot@lid' }, chat, 'voter@lid'),
+  update: { pollUpdates: [{ senderTimestampMs: ts }] }, selectedOptions: opts, aggregation: [] });
+vote('voter@lid', ['2. x'], 1); vote('voter@lid', ['2. x'], 1);   // the same vote twice: one event
+vote('voter@lid', [], 2); vote('voter@lid', ['2. x'], 3);         // taken back, then chosen again
+vote('t@g.us', ['3. y'], 4);
+console.log(JSON.stringify(messageQueue));
+"""
+_votes = _js.loads(_sp.run([_node, "-e", _js_test], capture_output=True, text=True, check=True).stdout)
+assert [(v["chatId"], v["senderId"], v["body"][:2]) for v in _votes] == [
+    ("voter@lid", "voter@lid", "2."), ("voter@lid", "voter@lid", "[P"),
+    ("voter@lid", "voter@lid", "2."), ("t@g.us", "voter@lid", "3.")], _votes
+assert _votes[0]["nativeMetadata"]["pollUpdate"]["pollId"] == "P" and _votes[0]["mediaType"] == "poll_update"
 print("    self-test ok")
 PYEOF
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

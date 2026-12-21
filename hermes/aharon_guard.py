@@ -23,7 +23,7 @@ MODEL = os.environ.get("AHARON_GUARD_MODEL", "deepseek/deepseek-v4.1-flash")
 LOG = os.path.expanduser("~/.hermes/logs/guard.log")
 
 TRIGGERS = {
-    "aval": r"(^|[\s—,.])(אבל|אך)\s",
+    "aval": r"(^|[\s—,.])(אבל|אך)(?=[\s,.?!:]|$)",
     "lama": r"(^|[\s\"])למה (אתה|את|היא|הוא|זה|שאצלך|שלא)",
     "hine": r"(^|[\s.])הנה\b",
     "hypothetical": r"נניח|אם זה נכון|אם (היא|הוא|זה) באמת|נגיד ש",

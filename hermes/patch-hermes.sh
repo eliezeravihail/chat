@@ -2,7 +2,8 @@
 # =====================================================================
 # Local fixes on top of the pip-installed hermes-agent (0.19.0) that the
 # bot needs to work. Idempotent: safe to re-run, and MUST be re-run after
-# every `pip install --upgrade hermes-agent` (an upgrade overwrites them).
+# every reinstall of hermes-agent (it overwrites them). The version they were
+# written for is in HERMES_VERSION; on another one this stops, changing nothing.
 # The changes are in hermes_patches.py; install_patches.py builds them on a
 # copy, tests it there and installs only if it passes. To see what would change,
 # without changing anything:
@@ -70,6 +71,15 @@ PY="$VENV/bin/python"
 SP="$("$PY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
 BRIDGE_TAG="${HERMES_BRIDGE_TAG:-v2026.7.20}"   # source tag matching hermes-agent 0.19.0
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WANT="$(cat "$HERE/HERMES_VERSION")"
+HAVE="$("$PY" -c 'import importlib.metadata as m; print(m.version("hermes-agent"))')"
+if [ "$HAVE" != "$WANT" ]; then
+  echo "hermes-agent $HAVE is installed, but the patches are for $WANT. Nothing was changed. Run:" >&2
+  echo "  $VENV/bin/pip install hermes-agent==$WANT && bash $HERE/patch-hermes.sh" >&2
+  exit 1
+fi
+
 echo "==> patch 1: messaging deps"
 "$VENV/bin/pip" install -q "aiohttp==3.14.1" "brotlicffi==1.2.0.1" "qrcode==7.4.2"
 # document reading (patch 8)
@@ -102,11 +112,10 @@ for f in DavidLibre-Regular.ttf DavidLibre-Bold.ttf OFL.txt; do
 done
 
 echo "==> Torani's stage rules"
-SKILLS_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../torani-skills" && pwd)"
+SKILLS_SRC="$HERE/../torani-skills"
 install -d -m 700 "$HOME/.hermes/souls/torani-skills"
 install -m 600 "$SKILLS_SRC"/*.md "$HOME/.hermes/souls/torani-skills/"
 
 echo "==> patches 3-13: built and tested on a copy, then installed"
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 "$PY" -X utf8 "$HERE/install_patches.py" "$SP"
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

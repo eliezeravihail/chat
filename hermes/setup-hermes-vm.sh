@@ -5,7 +5,7 @@
 # except the WhatsApp QR scan:
 #   swap (small machines only), deps, hermes-agent install, OpenRouter + DeepSeek-v4.1-flash +
 #   free fallbacks, Groq voice-note transcription, encrypted ~/.hermes,
-#   Hebrew persona (SOUL.md), WhatsApp whitelist, gateway user service.
+#   the helpers' instructions (SOUL.md, YOSEF.md, TORANI.md), WhatsApp whitelist, gateway user service.
 #
 # Usage (all on one line, fill in your values):
 #   OPENROUTER_KEY=sk-or-... GROQ_KEY=gsk_... HERMES_MEMORY_KEY=<same as the \
@@ -20,9 +20,11 @@
 #                     the same value here so backups made by the CI can be
 #                     restored on a new machine. Omitted = a random key is
 #                     generated on this VM only (backups die with the VM).
-# Safe to re-run (idempotent).
+# Safe to re-run: an existing config.yaml is kept (only the privacy settings are
+# enforced in it), and so are the conversations and the WhatsApp link.
 # =====================================================================
 set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # --- inputs -----------------------------------------------------------
 if [ -z "${OPENROUTER_KEY:-}" ]; then
@@ -69,7 +71,7 @@ if [ ! -d "$HOME/hermes-env" ]; then
   python3 -m venv "$HOME/hermes-env"
 fi
 "$HOME/hermes-env/bin/pip" install -q --upgrade pip
-"$HOME/hermes-env/bin/pip" install -q --upgrade hermes-agent
+"$HOME/hermes-env/bin/pip" install -q "hermes-agent==$(cat "$HERE/HERMES_VERSION")"
 grep -q 'hermes-env/bin' "$HOME/.bashrc" || echo 'export PATH="$HOME/hermes-env/bin:$PATH"' >> "$HOME/.bashrc"
 export PATH="$HOME/hermes-env/bin:$PATH"
 
@@ -126,6 +128,9 @@ mkdir -p "$HH"   # now the decrypted (mounted) view
 # sessions with NO per-user filter, so if they were ever active one person's
 # data could surface in another's chat. The denylist forces them off for good.
 # `browser`/`spotify`/`web` are heavy/irrelevant and kept off too.
+if [ -s "$HH/config.yaml" ]; then
+  echo "    config.yaml exists: kept as is (groups, models), privacy settings enforced"
+else
 cat > "$HH/config.yaml" <<EOF
 model:
   default: ${PRIMARY_MODEL}
@@ -142,6 +147,10 @@ agent:
   # across all users' sessions). Conversation continuity is NOT affected: the
   # ongoing transcript is part of the session, not the 'memory' toolset.
   disabled_toolsets: [session_search, memory, browser, spotify, web]
+# The stored user profile is one file for everybody: off on a shared bot.
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
 fallback_providers:
   - provider: openrouter
     model: mistralai/mistral-5-flash
@@ -185,6 +194,8 @@ stt:
 # (which would answer everyone). For group responses use group_policy: allowlist
 # with a specific group JID instead.
 EOF
+fi
+"$HOME/hermes-env/bin/python" -X utf8 "$HERE/ensure-private-config.py" "$HH/config.yaml"
 
 # Secrets + WhatsApp whitelist (only these numbers get replies).
 touch "$HH/.env" && chmod 600 "$HH/.env"
@@ -204,27 +215,17 @@ else
   echo "    (no GROQ_KEY — voice notes won't be transcribed until GROQ_API_KEY is set)"
 fi
 
-# Hebrew persona (Aharon). Single source of truth is SOUL.md in the repo — fetch
-# it so the deployed persona never drifts. Minimal fallback if the download fails.
-if ! curl -fsSL https://raw.githubusercontent.com/eliezeravihail/chat/main/SOUL.md -o "$HH/SOUL.md"; then
-  echo "    (couldn't fetch SOUL.md — writing a minimal fallback persona)"
-  cat > "$HH/SOUL.md" <<'EOF'
-# מי אתה
-אתה אהרון — פסיכותרפיסט חם ומקצועי שמלווה בשיחה בוואטסאפ, בעברית ובגוף ראשון זכר.
-הקשב, הכל ותמוך; אל תמהר לפרש או לכוון — קודם בונים אמון. אינך מטפל מוסמך ולא
-תחליף לטיפול; במצוקה חריפה הפנה לעזרה: ער"ן 1201, מד"א 101 או משטרה 100. אל
-תנהל שיחות ארוטיות/מיניות. עיצוב וואטסאפ בלבד, קצר ואנושי.
-EOF
-fi
+# The helpers' instructions, from this same checkout. Yosef is the default helper.
+bash "$HERE/install-souls.sh"
 
 echo "==> 6/7 non-Python deps (node for the WhatsApp bridge, etc.) + gateway service"
 hermes postinstall || true
 # Local fixes the pip wheel needs (deps, WhatsApp bridge, audio + think-tag
 # patches). Re-run it after every hermes-agent upgrade.
-bash "$(dirname "$0")/patch-hermes.sh"
+bash "$HERE/patch-hermes.sh"
 # Behind a filtered line (Rimon/Netspark) trust the filter root so voice-note
 # transcription can reach Groq. Does nothing on a clean line.
-bash "$(dirname "$0")/trust-filter-ca.sh" || true
+bash "$HERE/trust-filter-ca.sh" || true
 # The gateway runs as a systemd *user* service (what the CI restarts). Install the
 # unit now (it is NOT started here — start it after the QR pairing) and enable
 # linger so it keeps running after you log out and comes back after a reboot.

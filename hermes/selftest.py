@@ -62,6 +62,17 @@ _blank = fitz.open(); _blank.new_page(); _blank.save(_tmp / "b.pdf")
 (_tmp / "c.xlsx").write_bytes(b"PK\x03\x04")
 assert D.extract(str(_tmp / "a.pdf")) == "hello"
 assert D.extract(str(_tmp / "b.pdf")) is None
+import docx
+_dx = docx.Document(); _dx.add_paragraph("לפני")
+_tb = _dx.add_table(rows=2, cols=3)
+for _i, _c in enumerate(["שם", "גיל", "עיר", "דנה", "7", "7"]): _tb.cell(_i // 3, _i % 3).text = _c
+_dx.add_paragraph("אחרי"); _dx.save(_tmp / "t.docx")
+assert D.extract(str(_tmp / "t.docx")) == "לפני\nשם | גיל | עיר\nדנה | 7 | 7\nאחרי"   # tables too, in order
+_dx = docx.Document(); _tb = _dx.add_table(rows=1, cols=3); _tb.cell(0, 0).merge(_tb.cell(0, 1)).text = "ממוזג"
+_tb.cell(0, 2).text = "לבד"; _dx.save(_tmp / "m.docx")
+assert D.extract(str(_tmp / "m.docx")) == "ממוזג | לבד"
+from gateway import aharon_guard as _Gd
+assert all(_Gd._RX["aval"].search(t) for t in ("אבל, רגע", "כן. אבל?", "אך זה")) and not _Gd._RX["aval"].search("קיבל, סבל")
 class _Ev: media_urls = [str(_tmp / "a.pdf")]; media_types = ["application/pdf"]
 assert D.unreadable_reply(_Ev, lambda i: False) is None
 _Ev.media_urls = [str(_tmp / "b.pdf"), str(_tmp / "c.xlsx")]; _Ev.media_types = ["application/pdf", ""]
@@ -309,6 +320,9 @@ assert "שאלה 1 נשמרה" in _y("add_question", text="למה זהב?") and 
 assert "ממתינה" in _y("add_question", text="למה כסף?", by="torani")
 assert "לא בוצע" in _y("approve_question", id=2)              # the learner hasn't seen it yet
 _Y.wrap(_kt, "כן")                                            # the learner's next message
+_src = lambda q: _Y._check_source({"ref": "A 1", "text_excerpt": q}, lambda r: ("א", r, ["1) אחת שתים שלש ארבע שתים"]))
+assert not _src("אחת … ארבע")["replaced"] and not _src("שתים … שלש … שתים")["replaced"]
+assert _src("ארבע … אחת")["replaced"] and _src("שלש … שלש")["replaced"]     # real words, not in this order
 assert "שאלה 2 נשמרה" in _y("approve_question", id=2)
 assert _Y.clean_reply("שאלה 1 נשמרה.\n\n[לעיניך בלבד]\n" + _Y._where(_Y.load(_kt))) == "שאלה 1 נשמרה."
 assert _Y.clean_reply("*מקור 2 מתוך 10*\nטקסט") == "*מקור 2 מתוך 10*\nטקסט"

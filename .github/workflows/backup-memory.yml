@@ -3,13 +3,12 @@ name: backup-memory
 # Nightly ENCRYPTED backup of the bot's memory to a PRIVATE repo, so that
 # deleting/losing the VM never again deletes the conversations.
 #
-# What is backed up (tar.gz, then AES-256 with the VM's own ~/.hermes.key):
-#   - state.db           conversation memory (consistent SQLite snapshot)
-#   - memories/          Hermes notes (disabled on this bot, kept for completeness)
-#   - whatsapp/session/  the WhatsApp linked-device credentials (lets a rebuilt
-#                        VM reconnect WITHOUT a new QR scan — restore only once
-#                        the old VM is gone, two machines on one link = logout)
-#   NOT backed up: .env (API keys live in GitHub secrets), config.yaml (regenerated).
+# Made by hermes/backup-local.sh on the VM, the same script that backs up a bot at
+# home, so both hold the same things: conversations, memories/, the WhatsApp link,
+# which helper and model each chat uses, Torani's studies and config.yaml. Not .env
+# (API keys live in GitHub secrets). Each backup is opened and checked before it
+# leaves the VM. Restore the WhatsApp link only once the old VM is gone: two
+# machines on one link = logout.
 #
 # The ciphertext leaves the VM over SSH straight into a file on the runner —
 # nothing is printed to this (public) log — and is committed to the backups
@@ -45,8 +44,8 @@ jobs:
           REPO: ${{ vars.BACKUP_REPO }}
           TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
         run: |
-          if [ -z "$HOST" ]; then echo "GCP_VM_HOST not set — skipping."; echo "run=false" >> "$GITHUB_OUTPUT"
-          elif [ -z "$REPO" ] || [ -z "$TOKEN" ]; then echo "BACKUP_REPO / BACKUP_REPO_TOKEN not set — skipping."; echo "run=false" >> "$GITHUB_OUTPUT"
+          if [ -z "$HOST" ]; then echo "::warning title=No backup was made::GCP_VM_HOST is not set. The bot on the PC is backed up there, by hermes/backup-local.sh."; echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$REPO" ] || [ -z "$TOKEN" ]; then echo "::warning title=No backup was made::BACKUP_REPO / BACKUP_REPO_TOKEN are not set."; echo "run=false" >> "$GITHUB_OUTPUT"
           else echo "run=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Pull encrypted snapshot from the VM
@@ -67,23 +66,9 @@ jobs:
           HH="$HOME/.hermes"
           sudo systemctl start hermes-crypt >/dev/null 2>&1 || true
           mountpoint -q "$HH" || gocryptfs -allow_other -nonempty -passfile "$HOME/.hermes.key" "$HOME/.hermes.cipher" "$HH" >/dev/null 2>&1 || true
-          [ -f "$HOME/.hermes.key" ] || { echo "no ~/.hermes.key" >&2; exit 1; }
-          # Stage inside the encrypted mount, so no plaintext ever touches the disk.
-          T="$HH/.backup-stage"; rm -rf "$T"; mkdir -p "$T"; trap 'rm -rf "$T"' EXIT
-          PY="$HOME/hermes-env/bin/python"; [ -x "$PY" ] || PY=python3
-          if [ -f "$HH/state.db" ]; then
-            # Consistent snapshot even while the gateway is writing (SQLite backup API).
-            "$PY" - "$HH/state.db" "$T/state.db" <<'PYS'
-          import sqlite3, sys
-          src = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
-          dst = sqlite3.connect(sys.argv[2]); src.backup(dst); dst.close(); src.close()
-          PYS
-          fi
-          [ -d "$HH/memories" ] && cp -r "$HH/memories" "$T/" || true
-          [ -d "$HH/whatsapp/session" ] && mkdir -p "$T/whatsapp" && cp -r "$HH/whatsapp/session" "$T/whatsapp/" || true
-          date -u +%FT%TZ > "$T/BACKUP_TIME"
-          echo "snapshot: $(du -sh "$T" 2>/dev/null | cut -f1) ($(find "$T" -type f | wc -l) files)" >&2
-          tar -C "$T" -czf - . | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$HOME/.hermes.key"
+          D="$(mktemp -d)"; trap 'rm -rf "$D"' EXIT
+          bash "$HOME/chat/hermes/backup-local.sh" "$D" >&2 </dev/null
+          cat "$D"/hermes-*.tar.enc
           REMOTE
           SIZE=$(stat -c%s snapshot.tar.enc)
           echo "encrypted snapshot: ${SIZE} bytes"

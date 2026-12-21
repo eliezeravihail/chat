@@ -188,7 +188,13 @@ def _check_source(item, fetch):
     quote = str(item.get("text_excerpt") or "").strip()
     parts = [p for p in (_bare(p) for p in re.split(r"\[?(?:…|\.\.\.)\]?", quote)) if p]
     whole = f" {_bare(full)} "
-    exact = bool(parts) and all(f" {p} " in whole for p in parts)
+    at = 0                          # the parts must follow each other as in the source
+    for p in parts:
+        at = whole.find(f" {p} ", at)
+        if at < 0:
+            break
+        at += len(p) + 1
+    exact = bool(parts) and at >= 0
     text = quote if exact else full
     if len(text) > MAX_EXCERPT:
         text = text[:MAX_EXCERPT].rsplit(" ", 1)[0] + "…"

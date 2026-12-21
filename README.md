@@ -54,6 +54,8 @@
 | `hermes/aharon_guard.py` | שומר ויכוח במצב צל: מסמן ברקע תשובות שאולי מתווכחות, רושם רק תוויות |
 | `HERMES.md` | **המדריך המלא**: הקמה, חיבור WhatsApp, הצפנה, כלים, whitelist, כוונון ו-CI |
 | `hermes/setup-hermes-vm.sh` | הקמה ל-VM חדש (x86/ARM): Hermes, הצפנת `~/.hermes`, תמלול קולי, whitelist, שירות |
+| `hermes/install-souls.sh` | מעתיק את ההנחיות של העוזרים מהריפו לבוט |
+| `hermes/HERMES_VERSION` | גרסת Hermes שהתיקונים נכתבו לה. ההקמה והפריסה מתקינות אותה |
 | `hermes/repair-whatsapp.sh` | חיבור/חיבור-מחדש של וואטסאפ בסדר הנכון (פקודה אחת) |
 | `hermes/patch-hermes.sh` | תיקונים מקומיים ל-Hermes 0.19 (גשר וואטסאפ, תמלול כל הקלטה, הסרת טיוטת המחשבה). להריץ שוב אחרי כל עדכון גרסה |
 | `hermes/trust-filter-ca.sh` | מאחורי אינטרנט מסונן (רימון/נטספארק): אמון בתעודת הסינון כדי שתמלול הקוליות יעבוד. לא עושה כלום ברשת נקייה |
@@ -87,7 +89,7 @@
 - **גיבוי לילי מוצפן** (`backup-memory.yml`): ‏`BACKUP_REPO_TOKEN` + ‏Variable
   ‏`BACKUP_REPO` — ראה HERMES.md "גיבוי ושחזור".
 - **אופציונלי** (Variables): `DEPLOY_TARGET=off` להשהיית הפריסה (ברירת מחדל
-  `hermes`); `HERMES_UPGRADE=1` לעדכון גרסה חד-פעמי; `HERMES_WIPE_MEMORY=1`
+  `hermes`); `HERMES_WIPE_MEMORY=1`
   למחיקת זיכרון גורפת חד-פעמית. פרטים ב-**[HERMES.md](HERMES.md)**.
 
 ## רישיון

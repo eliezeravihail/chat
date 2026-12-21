@@ -44,7 +44,21 @@ def _pdf_text(path):
 def _docx_text(path):
     import docx
 
-    return "\n".join(p.text for p in docx.Document(path).paragraphs)
+    return "\n".join(_blocks(docx.Document(path)))
+
+
+def _blocks(container):
+    """Paragraphs and tables in reading order; a table row is one line."""
+    for block in container.iter_inner_content():
+        if not hasattr(block, "rows"):
+            yield block.text
+            continue
+        for row in block.rows:
+            cells = []
+            for cell in row.cells:
+                if not cells or cell._tc is not cells[-1]._tc:      # a merged cell is repeated
+                    cells.append(cell)
+            yield " | ".join(" ".join(" ".join(_blocks(c)).split()) for c in cells)
 
 
 def extract(path, mtype=""):

@@ -29,6 +29,7 @@ import hermes_patches
 
 TOUCHED = ("agent", "gateway", "tools", "plugins", "scripts/whatsapp-bridge")
 MARK = b"Aharon:"
+VERSION = (HERE / "HERMES_VERSION").read_text().strip()
 
 
 def installed_hashes(sp):
@@ -53,7 +54,7 @@ def original(sp, rel, hashes):
         if digest(data) == hashes[rel] if rel in hashes else MARK not in data:
             return data
     sys.exit(f"{rel}: no original copy. Reinstall and run again:\n"
-             "  ~/hermes-env/bin/pip install --force-reinstall --no-deps hermes-agent==0.19.0")
+             f"  ~/hermes-env/bin/pip install --force-reinstall --no-deps hermes-agent=={VERSION}")
 
 
 def warn_foreign_plugins(sp, hashes):
@@ -114,7 +115,7 @@ def main():
         print(f"    built aside: {len(originals)} files patched, {len(ours)} of ours added")
 
         env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
-        for test in ("selftest.py", "test_compare.py"):
+        for test in ("selftest.py", "test_compare.py", "test_delete.py"):
             if subprocess.run([sys.executable, "-X", "utf8", str(HERE / test), str(stage)], env=env).returncode:
                 sys.exit(f"    {test} failed. Nothing was installed.")
         node = shutil.which("node") or shutil.which("node", path=os.path.expanduser("~/.hermes/node/bin"))

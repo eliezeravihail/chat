@@ -1,7 +1,9 @@
 name: deploy-gcp
 
-# Auto-deploy the Hermes agent to the VM on push to main: refresh SOUL.md
-# into the (encrypted) ~/.hermes store and restart the user gateway service.
+# Auto-deploy the Hermes agent to the VM on push to main: the helpers' instructions,
+# the pinned Hermes version with our patches, and a restart of the user gateway
+# service. If the patches do not pass their tests the run fails and the bot that is
+# already running is not restarted.
 # Plain SSH — works for ANY Ubuntu VM (Oracle Cloud Always Free, GCP, ...);
 # the GCP_* secret names are historical, just put the current VM's values there.
 # Skips cleanly until GCP_VM_HOST is set, and can be paused with a repo Variable.
@@ -9,8 +11,8 @@ name: deploy-gcp
 #     Secrets:  GCP_VM_HOST, GCP_VM_USER, GCP_VM_SSH_KEY
 #     Secret:   GROQ_API_KEY (optional) — free Groq key for voice-note transcription
 #     Variable: DEPLOY_TARGET  = hermes (default) | off  (off/none disables deploy)
-#     Variable: HERMES_UPGRADE = 1  (one-time: upgrade hermes on this deploy, then
-#               set back to empty). Off by default so a working bot isn't churned.
+#     To move to another Hermes version: change hermes/HERMES_VERSION together with
+#     the patches, and push.
 
 on:
   push:
@@ -29,10 +31,10 @@ jobs:
         run: |
           TARGET="${TARGET:-hermes}"          # default: deploy Hermes
           if [ -z "$HOST" ]; then
-            echo "GCP_VM_HOST not set — skipping."
+            echo "::warning title=Nothing was deployed::GCP_VM_HOST is not set. A green run here only means there was nothing to do; the bot on the PC is updated by hand."
             echo "run=false" >> "$GITHUB_OUTPUT"
           elif [ "$TARGET" = "off" ] || [ "$TARGET" = "none" ]; then
-            echo "DEPLOY_TARGET=$TARGET — auto-deploy disabled."
+            echo "::warning title=Nothing was deployed::DEPLOY_TARGET=$TARGET, auto-deploy is off."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "Deploying Hermes."
@@ -51,11 +53,8 @@ jobs:
           # Free Groq key (console.groq.com) for Hebrew transcription of voice
           # notes. Synced into ~/.hermes/.env when set; empty = leave as is.
           GROQ_KEY: ${{ secrets.GROQ_API_KEY }}
-          # One-time upgrade lever (Variable HERMES_UPGRADE=1). Empty = don't touch
-          # the installed version.
-          HERMES_UPGRADE: ${{ vars.HERMES_UPGRADE }}
-          # One-time gross memory wipe (Variable HERMES_WIPE_MEMORY=1): archive the
-          # whole conversation store so ALL users' memory resets. Empty = keep it.
+          # Gross memory wipe (Variable HERMES_WIPE_MEMORY=1): archive the whole
+          # conversation store so ALL users' memory resets. Happens once per value.
           HERMES_WIPE_MEMORY: ${{ vars.HERMES_WIPE_MEMORY }}
           # Owner's WhatsApp number (Secret) — used ONLY to delete that one user's
           # own sessions when the DELETE_OWNER_SESSIONS sentinel is present. Kept as
@@ -65,7 +64,7 @@ jobs:
           host: ${{ secrets.GCP_VM_HOST }}
           username: ${{ secrets.GCP_VM_USER }}
           key: ${{ secrets.GCP_VM_SSH_KEY }}
-          envs: WA_ALLOWED,GROQ_KEY,HERMES_UPGRADE,HERMES_WIPE_MEMORY,OWNER_NUMBER
+          envs: WA_ALLOWED,GROQ_KEY,HERMES_WIPE_MEMORY,OWNER_NUMBER
           script: |
             set -e
             cd ~/chat
@@ -73,11 +72,9 @@ jobs:
             # Ensure the encrypted store (~/.hermes) is mounted (survives reboots).
             sudo systemctl start hermes-crypt 2>/dev/null || true
             mountpoint -q ~/.hermes || gocryptfs -allow_other -nonempty -passfile ~/.hermes.key ~/.hermes.cipher ~/.hermes || true
-            # Refresh the persona from the repo into the (encrypted) store.
-            curl -fsSL https://raw.githubusercontent.com/eliezeravihail/chat/main/SOUL.md -o ~/.hermes/SOUL.md || true
-            # Second helper (Yosef), picked per chat with /יוסף.
-            mkdir -p ~/.hermes/souls
-            curl -fsSL https://raw.githubusercontent.com/eliezeravihail/chat/main/YOSEF.md -o ~/.hermes/souls/yosef.md || true
+            mountpoint -q ~/.hermes || { echo "the encrypted store is not mounted — stopping"; exit 1; }
+            # The helpers' instructions, from the checkout that was just pulled.
+            bash ~/chat/hermes/install-souls.sh
             # Sync the WhatsApp allowlist from the GitHub secret, if provided, so
             # "who the bot answers" is managed from GitHub instead of over SSH.
             if [ -n "${WA_ALLOWED}" ]; then
@@ -138,25 +135,14 @@ jobs:
                 echo "cleared $(basename "$f") (backed up)"
               fi
             done
-            # Log the installed version every deploy (visible in the Actions run
-            # log) — WhatsApp DM sessions are keyed per phone number only in
-            # recent builds; an old build collapses all DMs into one shared
-            # session (the cross-user memory leak).
+            # The pinned Hermes version (WhatsApp DMs are separate per person only in
+            # recent builds) and our patches. The patches are built and tested on a
+            # copy; a failure stops the deploy here, before the restart below.
             export PATH="$HOME/.local/bin:$HOME/bin:$HOME/hermes-env/bin:$PATH"
-            echo "hermes version (before): $(hermes --version 2>/dev/null || echo unknown)"
-            # One-time, opt-in upgrade (Variable HERMES_UPGRADE=1). This is the fix
-            # for the DM memory leak: a current Hermes isolates DM memory per
-            # sender automatically. Gated so a working bot isn't churned on every
-            # push (version drift). Best-effort across possible install layouts.
-            if [ "${HERMES_UPGRADE}" = "1" ]; then
-              echo "HERMES_UPGRADE=1 — upgrading hermes-agent (best effort)"
-              hermes update 2>/dev/null \
-                || "$HOME/hermes-env/bin/pip" install -q --upgrade hermes-agent 2>/dev/null \
-                || pipx upgrade hermes-agent 2>/dev/null \
-                || pip install --user -q --upgrade hermes-agent 2>/dev/null \
-                || true
-              echo "hermes version (after):  $(hermes --version 2>/dev/null || echo unknown)"
-            fi
+            WANT="$(cat ~/chat/hermes/HERMES_VERSION)"
+            "$HOME/hermes-env/bin/pip" install -q "hermes-agent==$WANT"
+            bash ~/chat/hermes/patch-hermes.sh
+            echo "hermes version: $WANT, patched"
             # Restart the Hermes gateway. The official installer puts `hermes` on
             # PATH (~/.local/bin) and the gateway runs as a *user* service, so a
             # non-login SSH session needs XDG_RUNTIME_DIR + linger to reach it.
@@ -164,23 +150,32 @@ jobs:
             export XDG_RUNTIME_DIR="/run/user/$(id -u)"
             sudo loginctl enable-linger "$(whoami)" 2>/dev/null || true
             # Gross memory wipe: archive the whole conversation store so ALL
-            # users' memory resets to empty. Triggered by EITHER the Variable
-            # HERMES_WIPE_MEMORY=1 (managed from GitHub) OR the presence of the
-            # repo sentinel file hermes/WIPE_MEMORY (so a wipe can be triggered
-            # by a commit alone, without touching GitHub settings — remove the
-            # file in a follow-up commit so it doesn't wipe on every deploy).
+            # users' memory resets to empty. Asked for by EITHER the Variable
+            # HERMES_WIPE_MEMORY OR the repo file hermes/WIPE_MEMORY. Each request
+            # runs once: it is remembered on the VM, so a variable or a file that was
+            # left in place does not wipe again on the next push. To wipe again,
+            # give the variable a new value or change the file.
             # state.db holds only transcripts/sessions (the WhatsApp pairing lives
             # elsewhere), and we move rather than delete so it stays recoverable.
             # A fresh store is created on the restart below.
-            if [ "${HERMES_WIPE_MEMORY}" = "1" ] || [ -f ~/chat/hermes/WIPE_MEMORY ]; then
+            WIPED="$HOME/.hermes/.wipe_done"; WIPE=""
+            [ -z "${HERMES_WIPE_MEMORY}" ] || WIPE="variable:${HERMES_WIPE_MEMORY}"
+            [ ! -f ~/chat/hermes/WIPE_MEMORY ] || WIPE="$(printf '%s\n' "$WIPE" "file:$(sha256sum < ~/chat/hermes/WIPE_MEMORY | cut -c1-16)")"
+            touch "$WIPED"
+            NEW_WIPE="$(printf '%s\n' "$WIPE" | grep -v '^$' | grep -vxFf "$WIPED" || true)"
+            printf '%s\n' "$WIPE" > "$WIPED.now"
+            if [ -z "$NEW_WIPE" ]; then
+              mv "$WIPED.now" "$WIPED"
+            else
               echo "memory wipe requested — archiving conversation store (all memory reset)"
               systemctl --user stop hermes-gateway 2>/dev/null \
                 || sudo systemctl stop hermes-gateway 2>/dev/null || true
               STAMP="$(date +%Y%m%d%H%M%S)"
-              if [ -f "$HOME/.hermes/state.db" ]; then
-                mv "$HOME/.hermes/state.db" "$HOME/.hermes/state.db.wiped.$STAMP" || true
-                echo "archived state.db -> state.db.wiped.$STAMP"
-              fi
+              for ext in "" -wal -shm; do
+                [ ! -f "$HOME/.hermes/state.db$ext" ] || mv "$HOME/.hermes/state.db$ext" "$HOME/.hermes/state.db.wiped.$STAMP$ext"
+              done
+              mv "$WIPED.now" "$WIPED"
+              echo "archived state.db -> state.db.wiped.$STAMP"
             fi
             # One-shot restore: bring back the wiped conversation store. Triggered
             # by the repo sentinel hermes/RESTORE_MEMORY. Picks the LARGEST
@@ -190,13 +185,15 @@ jobs:
             # both preserved. Safe now that session_search/memory are disabled, so
             # restoring old per-user data can't re-open the cross-user leak.
             if [ -f ~/chat/hermes/RESTORE_MEMORY ] && [ ! -f "$HOME/.hermes/.restored" ]; then
-              BACKUP="$(ls -S "$HOME"/.hermes/state.db.wiped.* 2>/dev/null | head -1)"
+              BACKUP="$(ls -S "$HOME"/.hermes/state.db.wiped.* 2>/dev/null | grep -vE -- '-(wal|shm)$' | head -1)"
               if [ -n "$BACKUP" ]; then
                 echo "restore requested — restoring from $(basename "$BACKUP") ($(stat -c%s "$BACKUP" 2>/dev/null) bytes)"
                 systemctl --user stop hermes-gateway 2>/dev/null \
                   || sudo systemctl stop hermes-gateway 2>/dev/null || true
                 STAMP2="$(date +%Y%m%d%H%M%S)"
                 [ -f "$HOME/.hermes/state.db" ] && mv "$HOME/.hermes/state.db" "$HOME/.hermes/state.db.prerestore.$STAMP2"
+                rm -f "$HOME/.hermes/state.db-wal" "$HOME/.hermes/state.db-shm"
+                [ ! -f "$BACKUP-wal" ] || cp "$BACKUP-wal" "$HOME/.hermes/state.db-wal"
                 cp "$BACKUP" "$HOME/.hermes/state.db" && touch "$HOME/.hermes/.restored"
                 echo "restored state.db (marker written; backup kept at $(basename "$BACKUP"))"
               else
@@ -206,15 +203,19 @@ jobs:
             # One-shot: delete ONLY the owner's own sessions from state.db, keyed by
             # their number (from the OWNER_WHATSAPP_NUMBER Secret, so it stays out of
             # this public log/repo). Runs when the sentinel hermes/DELETE_OWNER_SESSIONS
-            # exists AND the secret is set AND it hasn't run before. The helper backs
-            # up the db first and only removes rows whose session_key matches that
-            # number, so everyone else's data (e.g. the friend's) is untouched.
+            # exists AND the secret is set AND it hasn't succeeded before. Only rows of
+            # that exact number are removed, so everyone else's data is untouched.
+            # The marker is written only after a real deletion; otherwise the next
+            # deploy tries again.
             if [ -f ~/chat/hermes/DELETE_OWNER_SESSIONS ] && [ -n "${OWNER_NUMBER}" ] && [ ! -f "$HOME/.hermes/.owner_sessions_deleted" ]; then
               echo "owner-session delete requested"
               systemctl --user stop hermes-gateway 2>/dev/null \
                 || sudo systemctl stop hermes-gateway 2>/dev/null || true
-              "${PYBIN:-python3}" ~/chat/hermes/delete-user-sessions.py "$HOME/.hermes/state.db" "${OWNER_NUMBER}" \
-                && touch "$HOME/.hermes/.owner_sessions_deleted"
+              if "${PYBIN:-python3}" ~/chat/hermes/delete-user-sessions.py "$HOME/.hermes/state.db" "${OWNER_NUMBER}"; then
+                touch "$HOME/.hermes/.owner_sessions_deleted"
+              else
+                echo "::warning title=Conversations were NOT deleted::delete-user-sessions.py did not succeed; see the line above."
+              fi
             fi
             # Forced clean bridge restart (sentinel hermes/FORCE_BRIDGE_RESTART):
             # a plain `systemctl restart` hasn't been reviving the WhatsApp
@@ -284,28 +285,15 @@ jobs:
             done
             # restored-marker presence (so we can see the restore ran).
             echo "restore marker present: $([ -f "$HOME/.hermes/.restored" ] && echo yes || echo no)"
-            # The node bridge's OWN log — the gateway pointed here. This has the
-            # real reason the bridge starts but the gateway can't connect to it on
-            # port 3000. Numbers/JIDs redacted.
-            echo "--- whatsapp/bridge.log (tail, redacted) ---"
-            (tail -50 "$HOME/.hermes/whatsapp/bridge.log" 2>/dev/null \
-              | sed -E 's/[0-9]{6,}/<num>/g; s/[0-9]+@(s\.whatsapp\.net|g\.us|lid)/<jid>/g' \
-              | tail -40) || echo "  (no bridge.log)"
+            # The logs themselves stay on the VM: this Actions log is public, and a log
+            # line or an error can carry a piece of someone's conversation.
+            echo "bridge/gateway logs, on the VM only:"
+            echo "  tail -50 ~/.hermes/whatsapp/bridge.log"
+            echo "  journalctl --user -u hermes-gateway -n 200"
             # What is actually listening on port 3000 (if anything)?
             echo "--- port 3000 listener ---"
             (ss -ltnp 2>/dev/null | grep ':3000' | sed -E 's/pid=[0-9]+/pid=<n>/g') \
               || (sudo lsof -iTCP:3000 -sTCP:LISTEN 2>/dev/null | sed -E 's/[0-9]{5,}/<n>/g' | head -3) \
               || echo "  (nothing listening on 3000)"
-            # Gateway log lines about the WhatsApp bridge / connection / errors.
-            # Filtered to network-layer + error keywords (NOT conversation content)
-            # to protect the friend's therapy data even though this log is private.
-            # Phone numbers/JIDs are still redacted.
-            echo "--- gateway log: whatsapp / connection / errors (tail) ---"
-            (journalctl --user -u hermes-gateway --no-pager -n 1500 2>/dev/null \
-              | grep -iE 'whatsapp|baileys|bridge|websocket|connection (open|close|update|failure)|logged.?out|logout|disconnect|reconnect|qr|conflict|stream error|precondition|unauthorized|40[0-9]|ECONN|EADDR|spawn|ENOENT|node:|traceback|error|exception|failed' \
-              | grep -viE 'content=|"content"|"text"|body=|"body"' \
-              | sed -E 's/[0-9]{6,}/<num>/g; s/[0-9]+@(s\.whatsapp\.net|g\.us|lid)/<jid>/g' \
-              | tail -45) \
-              || echo "  (no gateway journal available)"
             echo "===== end diagnostics ====="
             echo "hermes restarted"

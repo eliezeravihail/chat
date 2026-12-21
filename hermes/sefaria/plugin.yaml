@@ -1,10 +1,11 @@
 name: sefaria
 version: 1.0.0
-description: "Sefaria tools for the Torani helper only: full-text search, the exact text of a source, its linked commentaries, a Hebrew PDF source sheet, and a tracker of the study (stage, sources, questions, answers). aharon_souls.toolsets_for() turns the toolset on for Torani and off for everyone else."
+description: "Sefaria tools for the Torani helper only: full-text search, search by meaning, the exact text of a source, its linked commentaries, a Hebrew PDF source sheet, and a tracker of the study (stage, sources, questions, answers). aharon_souls.toolsets_for() turns the toolset on for Torani and off for everyone else."
 author: Aharon_Chat
 kind: backend
 provides_tools:
   - sefaria_search
+  - sefaria_semantic
   - sefaria_text
   - sefaria_links
   - sefaria_pdf

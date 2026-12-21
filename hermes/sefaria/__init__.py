@@ -145,6 +145,54 @@ def links(ref, category=None):
         f"• {k}: {' ; '.join(refs[:15])}{' …' if len(refs) > 15 else ''}" for k, refs in groups.items()))
 
 
+SEFARIA_MCP = "https://chat.sefaria.org/mcp"
+
+
+def _mcp_call(tool, arguments):
+    """One tools/call on Sefaria's public MCP server (stateless, no key)."""
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": tool, "arguments": arguments}}).encode("utf-8")
+    req = urllib.request.Request(SEFARIA_MCP, data=body, headers={
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "User-Agent": "torani-helper/1.0",
+    })
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+        raw = r.read().decode("utf-8")
+    events = [l[5:].strip() for l in raw.splitlines() if l.startswith("data:")]
+    msg = json.loads(events[-1] if events else raw)
+    if "error" in msg:
+        raise RuntimeError(str(msg["error"])[:200])
+    parts = (msg.get("result") or {}).get("content") or []
+    out = "".join(p.get("text", "") for p in parts if p.get("type") == "text")
+    try:
+        return json.loads(out)
+    except ValueError:
+        return out
+
+
+def semantic(query):
+    """Search by meaning: Sefaria's own embeddings index (the Library Assistant's semantic_search)."""
+    data = _mcp_call("semantic_search", {"query": query})
+    if not isinstance(data, dict) or data.get("error"):
+        return "החיפוש לפי משמעות לא זמין כרגע. השתמש ב-sefaria_search."
+    lines, seen = [], set()
+    for r in data.get("results") or []:
+        ref = r.get("ref") or ""
+        if not ref or ref in seen:
+            continue
+        seen.add(ref)
+        snippet = " ".join(str(r.get("text") or "").split())[:300]
+        lang = "" if r.get("language") == "he" else " [קטע באנגלית: שלוף ב-sefaria_text לנוסח העברי]"
+        lines.append(f"• ref: {ref} ({r.get('primary_category', '')}){lang}\n  {snippet}")
+    linked = [l.get("ref") for l in data.get("linked_refs") or [] if l.get("ref")]
+    if linked:
+        lines.append("מקורות שהתוצאות מצטטות: " + " ; ".join(dict.fromkeys(linked)))
+    if not lines:
+        return "לא נמצאו תוצאות. נסה ניסוח אחר, או sefaria_search."
+    return _clip("\n".join(lines))
+
+
 def _source_text(ref):
     """(hebrew title, ref, Hebrew text lines) of a source, from Sefaria."""
     data, v = _hebrew_version(ref)
@@ -339,6 +387,13 @@ def _h_search(args, **kw):
     return _safe(search, {**args, "query": q}, "query", "category", "size")
 
 
+def _h_semantic(args, **kw):
+    q = str(args.get("query") or "").strip()
+    if not q:
+        return "חסר תיאור לחיפוש (query)."
+    return _safe(semantic, {**args, "query": q}, "query")
+
+
 def _h_text(args, **kw):
     ref = str(args.get("ref") or "").strip()
     return _safe(text, {**args, "ref": ref}, "ref") if ref else "חסר ref."
@@ -349,6 +404,20 @@ def _h_links(args, **kw):
     return _safe(links, {**args, "ref": ref}, "ref", "category") if ref else "חסר ref."
 
 
+SEMANTIC_SCHEMA = {
+    "name": "sefaria_semantic",
+    "description": (
+        "חיפוש לפי משמעות בכל ספריית ספריא (האינדקס הסמנטי של ספריא עצמה). מוצא מקורות שעוסקים ברעיון "
+        "גם כשהמילים שונות, למשל 'קינמון' מביא גם בשמים וקטורת. כתוב משפט שמתאר את הרעיון, בעברית או באנגלית. "
+        "מתאים כחיפוש ראשון בנושא, ואחריו sefaria_search למילים מדויקות. מחזיר עד 10 מקורות עם ref וקטע, "
+        "ומקורות שהם מצטטים."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {"query": {"type": "string", "description": "משפט שמתאר את הרעיון שמחפשים"}},
+        "required": ["query"],
+    },
+}
 SEARCH_SCHEMA = {
     "name": "sefaria_search",
     "description": (
@@ -437,7 +506,7 @@ PDF_SCHEMA = {
 }
 
 # Accepted by the three Sefaria tools; see study.search_gate().
-for _schema in (SEARCH_SCHEMA, TEXT_SCHEMA, LINKS_SCHEMA):
+for _schema in (SEARCH_SCHEMA, SEMANTIC_SCHEMA, TEXT_SCHEMA, LINKS_SCHEMA):
     _schema["parameters"]["properties"]["learner_asked"] = {
         "type": "boolean",
         "description": "רק בשלב השאלות של לימוד: true אם הלומד ביקש במפורש תשובה, הסבר או חיפוש. שאלה על המקור אינה בקשה כזו",
@@ -445,6 +514,7 @@ for _schema in (SEARCH_SCHEMA, TEXT_SCHEMA, LINKS_SCHEMA):
 
 _TOOLS = (
     ("sefaria_search", SEARCH_SCHEMA, _h_search, "🔎"),
+    ("sefaria_semantic", SEMANTIC_SCHEMA, _h_semantic, "🧭"),
     ("sefaria_text", TEXT_SCHEMA, _h_text, "📖"),
     ("sefaria_links", LINKS_SCHEMA, _h_links, "🔗"),
     ("sefaria_pdf", PDF_SCHEMA, _h_pdf, "📄"),

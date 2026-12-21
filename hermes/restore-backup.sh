@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # =====================================================================
 # Restore an encrypted snapshot made by .github/workflows/backup-memory.yml
+# or by backup-local.sh,
 # onto a VM that already ran setup-hermes-vm.sh with the SAME
 # HERMES_MEMORY_KEY (the snapshot is encrypted with that key).
 #
@@ -47,6 +48,13 @@ if [ -f "$T/state.db" ]; then
 fi
 if [ -d "$T/memories" ]; then
   mkdir -p "$HH/memories" && cp -r "$T/memories/." "$HH/memories/"
+fi
+if [ -d "$T/settings" ]; then          # from backup-local.sh; config.yaml is not overwritten
+  for d in souls sessions torani-study; do
+    [ -d "$T/settings/$d" ] && mkdir -p "$HH/$d" && cp -r "$T/settings/$d/." "$HH/$d/"
+  done
+  [ -f "$T/settings/config.yaml" ] && cp "$T/settings/config.yaml" "$HH/config.yaml.from-backup"
+  echo "==> chat settings restored (config kept aside as config.yaml.from-backup)"
 fi
 if [ "$WITH_WA" = "1" ] && [ -d "$T/whatsapp/session" ]; then
   rm -rf "$HH/whatsapp/session" "$HH/platforms/whatsapp/session"

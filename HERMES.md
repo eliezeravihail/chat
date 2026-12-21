@@ -178,6 +178,10 @@ WhatsApp משלימה את רישום המכשיר בדקות הראשונות; 
 2. טוקן Fine-grained לריפו הזה בלבד, ‏Contents: Read and write.
 3. בריפו הזה: Secret ‏`BACKUP_REPO_TOKEN`, ‏Variable ‏`BACKUP_REPO=<you>/chat-backups`.
 
+כשהבוט רץ על מחשב ביתי (WSL) ה-workflow לא מגיע אליו. במקומו:
+`bash hermes/backup-local.sh <תיקייה> --install` יוצר כל לילה גיבוי מוצפן, פותח אותו שוב ובודק.
+צריך עותק של `~/.hermes.key` מחוץ למחשב: בלעדיו אי אפשר לפתוח שום גיבוי.
+
 שחזור על מכונה חדשה (אחרי `setup-hermes-vm.sh` עם אותו `HERMES_MEMORY_KEY`):
 ```bash
 bash ~/chat/hermes/restore-backup.sh hermes-YYYYMMDD-HHMM.tar.enc            # זיכרון בלבד

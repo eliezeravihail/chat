@@ -193,6 +193,58 @@ def semantic(query):
     return _clip("\n".join(lines))
 
 
+def validate(refs):
+    """Which refs really exist in Sefaria (Sefaria's validate_refs)."""
+    refs = [str(r).strip() for r in (refs or []) if str(r).strip()][:50]
+    if not refs:
+        return "אין הפניות לבדיקה."
+    data = _mcp_call("validate_refs", {"refs": refs})
+    if not isinstance(data, list):
+        return f"הבדיקה נכשלה: {str(data)[:200]}"
+    lines = []
+    for r in data:
+        if r.get("is_valid"):
+            lines.append(f"✓ {r.get('input')} = {r.get('normalized')} ({r.get('hebrew', '')})")
+        else:
+            lines.append(f"✗ {r.get('input')}: לא קיים בספריא. אל תצטט ואל תכניס לדף.")
+    return "\n".join(lines)
+
+
+MANUSCRIPT_HOST = "manuscripts.sefaria.org"
+
+
+def manuscript(ref, choice=None):
+    """List the manuscripts of a passage; with choice, fetch that page image and send it."""
+    data = _mcp_call("get_available_manuscripts", {"reference": ref})
+    if not isinstance(data, list) or not data:
+        return f'אין בספריא כתב יד או דפוס סרוק עבור "{ref}".'
+    if not choice:
+        lines = [f"כתבי יד ודפוסים עבור {ref}:"]
+        for i, m in enumerate(data[:15], 1):
+            info = m.get("manuscript") or {}
+            lines.append(f"{i}) {info.get('he_title') or info.get('title', '')} | דף {m.get('page_id', '')} | {m.get('anchorRef', '')}")
+        lines.append("כדי לשלוח תמונה, קרא שוב לכלי עם choice=המספר.")
+        return "\n".join(lines)
+    i = int(choice)
+    if not 1 <= i <= len(data):
+        return f"אין מספר {i}. יש {len(data)} אפשרויות."
+    m = data[i - 1]
+    url = str(m.get("image_url") or "")
+    if urllib.parse.urlsplit(url).hostname != MANUSCRIPT_HOST:
+        return "כתובת התמונה אינה של ספריא, לא הורדתי."
+    info = m.get("manuscript") or {}
+    req = urllib.request.Request(url, headers={"User-Agent": "torani-helper/1.0"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        img = r.read(15_000_000)
+    name = re.sub(r"[^\w-]+", "-", f"{m.get('manuscript_slug', 'ms')}-{m.get('page_id', '')}").strip("-")[:60]
+    path = _sheets_dir() / f"{name}.jpg"
+    path.write_bytes(img)
+    title = info.get("he_title") or info.get("title", "")
+    return (f"{title}, דף {m.get('page_id', '')} (מכיל {m.get('anchorRef', '')}). "
+            f"מקור התמונה: {info.get('source', '')}\n"
+            f"כדי לשלוח אותה, כתוב בתשובה שלך את השורה הבאה בדיוק, בשורה נפרדת:\nMEDIA:{path}")
+
+
 def _source_text(ref):
     """(hebrew title, ref, Hebrew text lines) of a source, from Sefaria."""
     data, v = _hebrew_version(ref)
@@ -394,6 +446,23 @@ def _h_semantic(args, **kw):
     return _safe(semantic, {**args, "query": q}, "query")
 
 
+def _h_validate(args, **kw):
+    try:
+        return validate(args.get("refs") or [])
+    except Exception as exc:
+        return f"שגיאה בגישה לספריא: {type(exc).__name__}: {str(exc)[:200]}"
+
+
+def _h_manuscript(args, **kw):
+    ref = str(args.get("ref") or "").strip()
+    if not ref:
+        return "חסר ref."
+    try:
+        return manuscript(ref, args.get("choice"))
+    except Exception as exc:
+        return f"שגיאה בגישה לספריא: {type(exc).__name__}: {str(exc)[:200]}"
+
+
 def _h_text(args, **kw):
     ref = str(args.get("ref") or "").strip()
     return _safe(text, {**args, "ref": ref}, "ref") if ref else "חסר ref."
@@ -416,6 +485,35 @@ SEMANTIC_SCHEMA = {
         "type": "object",
         "properties": {"query": {"type": "string", "description": "משפט שמתאר את הרעיון שמחפשים"}},
         "required": ["query"],
+    },
+}
+VALIDATE_SCHEMA = {
+    "name": "sefaria_validate",
+    "description": (
+        "בודק שהפניות (ref של ספריא) באמת קיימות, ומחזיר את השם התקני והעברי. "
+        "חובה לפני שמכניסים מקור לדף או מזכירים מראה מקום שלא הגיע ישירות מכלי של ספריא. "
+        "הפניה שסומנה ✗ לא נכנסת."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {"refs": {"type": "array", "items": {"type": "string"}, "description": "עד 50 הפניות באנגלית"}},
+        "required": ["refs"],
+    },
+}
+MANUSCRIPT_SCHEMA = {
+    "name": "sefaria_manuscript",
+    "description": (
+        "כתבי יד ודפוסים ראשונים סרוקים של מקור (למשל כתב יד לנינגרד לתנ\"ך, דפוס ונציה לתלמוד). "
+        "בלי choice מחזיר רשימה; עם choice מוריד את תמונת הדף ומחזיר שורת MEDIA לשליחה. "
+        "השתמש כשהלומד מבקש לראות את המקור בכתב יד, או כשנוסח כתב היד חשוב לדיון."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "ref": {"type": "string", "description": "ref של ספריא באנגלית"},
+            "choice": {"type": "integer", "description": "אופציונלי: מספר כתב היד מהרשימה, כדי לשלוח את התמונה"},
+        },
+        "required": ["ref"],
     },
 }
 SEARCH_SCHEMA = {
@@ -517,6 +615,8 @@ _TOOLS = (
     ("sefaria_semantic", SEMANTIC_SCHEMA, _h_semantic, "🧭"),
     ("sefaria_text", TEXT_SCHEMA, _h_text, "📖"),
     ("sefaria_links", LINKS_SCHEMA, _h_links, "🔗"),
+    ("sefaria_validate", VALIDATE_SCHEMA, _h_validate, "✅"),
+    ("sefaria_manuscript", MANUSCRIPT_SCHEMA, _h_manuscript, "📜"),
     ("sefaria_pdf", PDF_SCHEMA, _h_pdf, "📄"),
     ("torani_study", study.SCHEMA, _h_study, "📚"),
 )

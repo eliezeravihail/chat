@@ -25,3 +25,6 @@ experiments/*/results.json
 experiments/*/KEY.json
 experiments/replay-*/results*.md
 experiments/replay-*/run.py
+
+# Output of eval/run.py
+eval/out/

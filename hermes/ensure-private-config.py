@@ -18,8 +18,8 @@ Three things, all idempotent and non-destructive:
 2. GROUPS — never ``group_policy: open``: it stops the gateway from starting
    unless the bot answers everyone. If found, it is removed with the mention
    keys that went with it. Groups are answered with ``group_policy: allowlist``
-   + the group JIDs in ``group_allow_from``, ``require_mention: true`` and
-   ``mention_patterns: ["אהרון"]`` (see patch 9 in patch-hermes.sh). That
+   + the group JIDs in ``group_allow_from`` and ``require_mention: false``, so
+   every message reaches the router (see patch 9 in patch-hermes.sh). That
    setting is per machine and is kept as is.
 
 3. VOICE NOTES — fills in ``stt`` defaults (provider groq, Hebrew, full

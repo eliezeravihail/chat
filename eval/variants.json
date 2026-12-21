@@ -1,0 +1,20 @@
+{
+ "yosef": {"soul": "YOSEF.md", "model": "mistralai/mistral-5-flash"},
+ "aharon": {"soul": "SOUL.md", "model": "deepseek/deepseek-v4.1-flash"},
+ "yosef-on-deepseek": {"soul": "YOSEF.md", "model": "deepseek/deepseek-v4.1-flash"},
+ "aharon-on-mistral": {"soul": "SOUL.md", "model": "mistralai/mistral-5-flash"},
+ "aharon-clear": {
+  "soul": "SOUL.md", "model": "deepseek/deepseek-v4.1-flash",
+  "replace": [[
+   "- **כשהוא עצמו אומר תובנה,** החזר אותה בקצרה, במילים שלו ובלי להוסיף עליה, ושאל מה היא אומרת לו. אל תמהר לבנות עליה את הצעד הבא.",
+   "- **כשהוא עצמו אומר תובנה,** אמור אותה בבירור, במשפט אחד, במילים שלו ובלי להוסיף עליה, כדי שלא תלך לאיבוד. אחר כך שאל מה הוא בוחר עכשיו, כשהוא רואה את זה. הבחירה שלו, גם אם היא להישאר באותו מקום."
+  ]]
+ },
+ "yosef-clear": {
+  "soul": "YOSEF.md", "model": "mistralai/mistral-5-flash",
+  "replace": [[
+   "אתה לא מנסה לנצח. אתה עוזר לו לראות.",
+   "אתה לא מנסה לנצח. אתה עוזר לו לראות.\n\nכשהוא עצמו אומר תובנה, אמור אותה בבירור, במשפט אחד, במילים שלו ובלי להוסיף עליה, כדי שלא תלך לאיבוד. אחר כך שאל מה הוא בוחר עכשיו, כשהוא רואה את זה. הבחירה שלו, גם אם היא להישאר באותו מקום."
+  ]]
+ }
+}

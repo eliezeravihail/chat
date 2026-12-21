@@ -54,7 +54,10 @@
 | `HERMES.md` | **המדריך המלא**: הקמה, חיבור WhatsApp, הצפנה, כלים, whitelist, כוונון ו-CI |
 | `hermes/setup-hermes-vm.sh` | הקמה ל-VM חדש (x86/ARM): Hermes, הצפנת `~/.hermes`, תמלול קולי, whitelist, שירות |
 | `hermes/repair-whatsapp.sh` | חיבור/חיבור-מחדש של וואטסאפ בסדר הנכון (פקודה אחת) |
-| `hermes/patch-hermes.sh` | תיקונים מקומיים ל-Hermes 0.19 (גשר וואטסאפ, תמלול כל הקלטה, הסרת טיוטת המחשבה). להריץ שוב אחרי כל עדכון גרסה |
+| `hermes/patch-hermes.sh` | תיקונים מקומיים ל-Hermes 0.19 (גשר וואטסאפ, תמלול כל הקלטה, הסרת טיוטת המחשבה). נבנים ונבדקים בצד לפני ההתקנה. להריץ שוב אחרי כל עדכון גרסה |
+| `hermes/backup-local.sh` | גיבוי מוצפן מהמחשב שהבוט רץ עליו, כל לילה |
+| `SAFETY.md` | חלק הבטיחות המשותף. `hermes/sync_safety.py` מעתיק אותו לשני העוזרים |
+| `eval/` | בדיקת הנחיות לפני שהן עולות: 31 נקודות קבועות, שיחות עיוורות ושבוע מדומה |
 | `hermes/trust-filter-ca.sh` | מאחורי אינטרנט מסונן (רימון/נטספארק): אמון בתעודת הסינון כדי שתמלול הקוליות יעבוד. לא עושה כלום ברשת נקייה |
 | `hermes/restore-backup.sh` | שחזור גיבוי מוצפן על מכונה חדשה |
 | `hermes/ensure-private-config.py` | אכיפת פרטיות בין משתמשים + ברירות מחדל לתמלול, בכל deploy |
@@ -78,7 +81,7 @@
 
 `.github/workflows/deploy-gcp.yml` פורס בכל **push ל-`main`**: מתחבר ל-VM ב-SSH,
 מושך את הקוד, מרענן את `~/.hermes/SOUL.md` ואת `~/.hermes/souls/yosef.md`, אוכף בידוד-פרטיות בין משתמשים
-(‏`group_sessions_per_user` + כיבוי `session_search`/`memory`), ומריץ מחדש את
+(מפתחות שיחה + כיבוי `session_search`/`memory`), ומריץ מחדש את
 ה-gateway. הגדרה חד-פעמית ב-GitHub → Settings → Secrets and variables → Actions:
 
 - **סודות:** `GCP_VM_HOST`, `GCP_VM_USER`, `GCP_VM_SSH_KEY` (כל VM עם SSH);

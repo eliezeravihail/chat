@@ -22,6 +22,8 @@ name: backup-memory
 #      tokens → Fine-grained → that repo only → Contents: Read and write.
 #   3. In THIS repo: Secrets → BACKUP_REPO_TOKEN = the token;
 #      Variables → BACKUP_REPO = <you>/chat-backups
+# A bot that runs on a home computer (WSL) can't be reached from here: use
+# hermes/backup-local.sh there instead.
 #   (GCP_VM_* secrets are the same ones deploy-gcp.yml uses.)
 #
 # Restore on a (new) VM — see hermes/restore-backup.sh.
@@ -44,9 +46,14 @@ jobs:
           HOST: ${{ secrets.GCP_VM_HOST }}
           REPO: ${{ vars.BACKUP_REPO }}
           TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
+          TARGET: ${{ vars.DEPLOY_TARGET }}
         run: |
-          if [ -z "$HOST" ]; then echo "GCP_VM_HOST not set — skipping."; echo "run=false" >> "$GITHUB_OUTPUT"
-          elif [ -z "$REPO" ] || [ -z "$TOKEN" ]; then echo "BACKUP_REPO / BACKUP_REPO_TOKEN not set — skipping."; echo "run=false" >> "$GITHUB_OUTPUT"
+          # Green must mean "backed up" or "nothing to back up from here".
+          if [ -z "$HOST" ] || [ "$TARGET" = "off" ] || [ "$TARGET" = "none" ]; then
+            echo "::warning::No backup was made: the bot is not on a VM this workflow can reach. Use hermes/backup-local.sh on its machine."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$REPO" ] || [ -z "$TOKEN" ]; then
+            echo "::error::No backup was made: BACKUP_REPO / BACKUP_REPO_TOKEN are not set."; exit 1
           else echo "run=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Pull encrypted snapshot from the VM

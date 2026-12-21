@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>שיפוט עיוור</title>
+<style>
+:root{color-scheme:light dark;--line:#8886;--me:#2a7d6b22;--accent:#2a7d6b}
+body{font:17px/1.6 system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:1rem 1rem 7rem}
+h1{font-size:1.25rem;margin:.5rem 0}
+.tabs{display:flex;gap:.5rem;position:sticky;top:0;background:Canvas;padding:.6rem 0;border-bottom:1px solid var(--line)}
+button{font:inherit;padding:.6rem .9rem;border:1px solid var(--line);border-radius:.6rem;background:Canvas;color:CanvasText;flex:1;min-height:44px}
+button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.m{padding:.6rem .8rem;border:1px solid var(--line);border-radius:.8rem;margin:.6rem 0;white-space:pre-wrap}
+.m.user{background:var(--me);margin-inline-end:2rem}.m.assistant{margin-inline-start:2rem}
+.pick{position:fixed;inset:auto 0 0;background:Canvas;border-top:1px solid var(--line);padding:.7rem 1rem}
+.pick div{display:flex;gap:.5rem;max-width:46rem;margin:auto}
+</style>
+<h1 id="t"></h1><div class="tabs" id="tabs"></div><main id="m"></main>
+<div class="pick" id="p"><div>
+<button data-v="0">א' קידמה יותר</button><button data-v="tie">אין הבדל</button><button data-v="1">ב' קידמה יותר</button></div></div>
+<script>
+const P=/*DATA*/[];let i=0,side=0;const picks=[];const $=s=>document.getElementById(s);
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function show(){
+  if(i>=P.length)return done();
+  $('t').textContent=`זוג ${i+1} מתוך ${P.length}: איזו שיחה קידמה את האדם יותר?`;
+  $('tabs').replaceChildren(...["שיחה א'","שיחה ב'"].map((n,k)=>{const b=el('button',n);b.setAttribute('aria-pressed',k===side);b.onclick=()=>{side=k;show();scrollTo(0,0)};return b}));
+  $('m').replaceChildren(...P[i].talks[side].map(x=>el('div',x.content,'m '+x.role)));
+}
+$('p').onclick=e=>{const v=e.target.dataset.v;if(v===undefined)return;
+  picks.push(v==='tie'?'tie':P[i].names[+v]);i++;side=0;show();scrollTo(0,0)};
+function done(){
+  $('p').remove();$('tabs').remove();$('t').textContent='סיימת';
+  const same=picks.filter((x,k)=>x===P[k].judge).length,he=x=>x==='tie'?'אין הבדל':x;
+  $('m').replaceChildren(el('p',`הסכמת עם השופט ב-${same} מתוך ${P.length} זוגות.`),
+    ...picks.map((x,k)=>el('div',`${P[k].scene}\nאתה: ${he(x)}\nהשופט: ${he(P[k].judge)}`,'m')));
+}
+show();
+</script></html>

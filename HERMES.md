@@ -114,6 +114,14 @@ WhatsApp משלימה את רישום המכשיר בדקות הראשונות; 
   `/personality` המובנית של Hermes לא מתאימה לזה: היא מחליפה לכל המשתמשים
   יחד, ומוסיפה טקסט על ה-SOUL במקום להחליף אותו.
 
+**בטיחות.** `SAFETY.md` הוא המקור היחיד לחלק הבטיחות של שני העוזרים. עורכים אותו,
+מריצים `python hermes/sync_safety.py`, והוא מועתק לתוך `SOUL.md` ו-`YOSEF.md`.
+
+**שינוי בהנחיה** עובר קודם דרך `eval/` (ראה `eval/README.md`).
+
+**תיקוני Hermes.** `patch-hermes.sh` בונה עותק מתוקן בצד, מריץ עליו את `selftest.py`,
+ומתקין רק אם הכול עבר. אם Hermes השתנה או שבדיקה נכשלה, הבוט הקיים לא משתנה.
+
 ## הודעות קוליות
 
 הודעה קולית שנשלחת לבוט מתומללת אוטומטית (Hermes מובנה; הספק: **Groq**,
@@ -141,7 +149,15 @@ WhatsApp משלימה את רישום המכשיר בדקות הראשונות; 
 
 ## גיבוי ושחזור
 
-מחיקת ה-VM = מחיקת הזיכרון, אלא אם מגבים. `.github/workflows/backup-memory.yml`
+**בוט שרץ במחשב בבית (WSL):** GitHub לא יכול להגיע אליו, ולכן מגבים מהמחשב עצמו:
+```bash
+bash ~/chat/hermes/backup-local.sh "/mnt/c/Users/<name>/OneDrive/aharon-backup" --install
+```
+גיבוי מוצפן עכשיו, ואחר כך כל לילה (לילה שהמחשב היה כבוי מושלם כשהוא עולה). כל
+גיבוי נפתח ונבדק. עדיף תיקייה שמסונכרנת לענן. **לשמור עותק של `~/.hermes.key` מחוץ
+למחשב, למשל במנהל סיסמאות: בלעדיו שום גיבוי לא נפתח.** השחזור זהה לשני הסוגים.
+
+**בוט שרץ על VM:** מחיקת ה-VM = מחיקת הזיכרון, אלא אם מגבים. `.github/workflows/backup-memory.yml`
 מושך כל לילה צילום עקבי של `state.db` (‏+ `memories/` + קרדנציאלי הוואטסאפ),
 מצפין אותו ב-AES-256 **עם מפתח ההצפנה של המכונה** (`~/.hermes.key` =
 הסוד `HERMES_MEMORY_KEY`), ומעלה אותו לריפו **פרטי** נפרד, 14 אחרונים. שום דבר
@@ -179,14 +195,14 @@ bash ~/chat/hermes/restore-backup.sh hermes-....tar.enc --with-whatsapp     # + 
 - **צ'אט פרטי (DM):** מפתח לפי מספר הטלפון —
   `agent:main:whatsapp:dm:{מספר}`. השיחה שלך והשיחה של החבר הן שני עולמות
   נפרדים; הבוט לא יכול "לזלוג" מידע מאחד לשני.
-- **בקבוצה:** מפתח לפי המשתתף כשהדגל `group_sessions_per_user: true` (ברירת
-  המחדל). כל אחד בקבוצה מדבר עם זיכרון משלו.
+- **בקבוצה:** שיחה אחת משותפת לכל הקבוצה, נפרדת לאהרון וליוסף. לכן
+  `group_sessions_per_user: false`. מה שנכתב בקבוצה לא מגיע לצ'אט פרטי ולהפך.
 
 הדגלים (מפתחות גלובליים ב-`~/.hermes/config.yaml`; הסקריפט וה-CI כבר קובעים
 אותם מפורשות כדי שעריכה ידנית לא תכבה פרטיות בשקט):
 
 ```yaml
-group_sessions_per_user: true    # בידוד פר-משתמש בקבוצות (ברירת מחדל)
+group_sessions_per_user: false   # קבוצה = שיחה אחת לכל עוזר (aharon_groups.py)
 thread_sessions_per_user: false
 agent:
   disabled_toolsets: [session_search, memory, browser, spotify, web]
@@ -216,30 +232,22 @@ agent:
 
 ## תגובה בקבוצה
 
-ברירת המחדל של Hermes ל-`group_policy` היא **`pairing`** — הבוט **מתעלם** מהודעות
-בקבוצה עד שהקבוצה מאושרת. לכן הוא שתק בקבוצה גם כשפנו אליו. ההגדרה (ב-`config.yaml`,
-נאכפת גם ב-CI דרך `ensure-private-config.py`):
+ברירת המחדל של Hermes ל-`group_policy` היא **`pairing`**: הבוט מתעלם מהקבוצה עד
+שמאשרים אותה. ההגדרה ב-`~/.hermes/config.yaml`:
 
 ```yaml
+group_sessions_per_user: false            # שיחה אחת לקבוצה
 whatsapp:
-  group_policy: open          # מעבד הודעות בקבוצות (במקום pairing)
-  require_mention: true        # מגיב רק כשפונים אליו
-  mention_patterns: ["אהרון"]  # פנייה בשם (בנוסף ל-@mention או reply)
+  group_policy: allowlist
+  group_allow_from: ["<group-jid>@g.us"]  # רק הקבוצות האלה
+  require_mention: false                  # כל הודעה מגיעה לנתב, והוא מחליט
 ```
 
-- **מתי הוא מגיב:** רק כשפונים אליו — @mention, תגובה (reply) להודעה שלו, או הזכרת
-  השם "אהרון". לא לכל הודעה בקבוצה (זה היה רועש ויקר, ולא רצוי לבוט תרפיה).
-- **זיכרון בקבוצה:** מבודד פר-משתתף (`group_sessions_per_user: true`) — כל אחד
-  מדבר עם זיכרון משלו, גם בקבוצה.
-- **⚠️ טווח:** ‏`WHATSAPP_ALLOWED_USERS` (הרשימה הלבנה) חלה על **צ'אטים פרטיים
-  בלבד** — בקבוצות הגישה נשלטת ע"י `group_policy`. עם `open`, **כל** מי שבקבוצה
-  יכול להפעיל את הבוט ע"י פנייה אליו. אם זה מטריד, עברו ל:
-  ```yaml
-  whatsapp:
-    group_policy: allowlist
-    group_allow_from: ["<group-jid>@g.us"]   # רק הקבוצה הזו
-  ```
-  (את ה-JID של הקבוצה אפשר לראות ב-`hermes logs` כשמגיעה הודעה מהקבוצה.)
+- **מתי עונים:** כשפונים לאהרון או ליוסף. מי שפנייה מיועדת אליו נקבע
+  ב-`hermes/aharon_groups.py`; שאר ההודעות נשמרות כהקשר בלבד.
+- **מי יכול לפנות:** כל מי שבקבוצה. `WHATSAPP_ALLOWED_USERS` חלה על צ'אטים פרטיים בלבד.
+- **לא להשתמש ב-`group_policy: open`:** איתו Hermes מסרב לעלות.
+- את ה-JID של הקבוצה רואים ב-`hermes logs` כשמגיעה הודעה מהקבוצה.
 
 ## גבולות אבטחה — מה הבוט יכול ומה לא
 
@@ -307,7 +315,7 @@ whatsapp:
   הזיכרון (מעביר את `state.db` לגיבוי `state.db.wiped.*`, נוצר חדש ריק ב-restart).
   מאפס את **כל** המשתמשים. אחרי ה-deploy החזירו לריק.
 
-בכל deploy ה-CI גם: (א) מוודא `group_sessions_per_user: true`; (ב) מריץ
+בכל deploy ה-CI גם: (א) מוודא `group_sessions_per_user: false`; (ב) מריץ
 `hermes/ensure-private-config.py` שמכריח `session_search`+`memory` להיות ב-
 `disabled_toolsets` — כדי שהמודל לא יוכל לחפש בסשן של משתמש אחר. ראה "בידוד
 זיכרון בין משתמשים".

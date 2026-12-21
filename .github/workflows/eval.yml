@@ -1,0 +1,54 @@
+name: eval
+
+# Compare versions of the helpers from GitHub, also from a phone:
+#   Actions → eval → Run workflow. The report is the run's summary page, and
+#   blind.html is in the run's artifacts.
+# Needs one Secret: OPENROUTER_API_KEY (better a separate key with a small
+# credit limit). All conversations are invented, so a public log is fine.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [points, talks, days]
+        default: points
+      versions:
+        description: 'names from eval/variants.json, with spaces between them'
+        default: 'yosef aharon'
+      split:
+        description: 'points only. held: just before a version goes live'
+        type: choice
+        options: [dev, held, all]
+        default: dev
+      max_usd:
+        description: 'stop at this cost, in dollars'
+        default: '3'
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          MODE: ${{ inputs.mode }}
+          VERSIONS: ${{ inputs.versions }}
+          SPLIT: ${{ inputs.split }}
+          MAX_USD: ${{ inputs.max_usd }}
+        run: |
+          read -ra names <<< "$VERSIONS"
+          python eval/run.py "$MODE" "${names[@]}" --split "$SPLIT" --max-usd "$MAX_USD"
+          cat eval/out/*/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval
+          path: eval/out/
+          if-no-files-found: ignore

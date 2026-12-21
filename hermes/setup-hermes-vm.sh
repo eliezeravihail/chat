@@ -130,11 +130,10 @@ cat > "$HH/config.yaml" <<EOF
 model:
   default: ${PRIMARY_MODEL}
   provider: openrouter
-# Per-user memory isolation. Each WhatsApp DM is keyed by phone number and each
-# group message by participant, so one person's conversation/memory never bleeds
-# into another's. 'true' is Hermes' default; we pin it so a hand-edit can't turn
-# privacy off silently (critical for a therapy bot with more than one user).
-group_sessions_per_user: true
+# Each WhatsApp DM is always keyed by phone number, so one person's private chat
+# never reaches another's. A group is one shared conversation per helper, and
+# aharon_groups.py needs 'false' for that.
+group_sessions_per_user: false
 thread_sessions_per_user: false
 agent:
   # Global denylist — removes these toolsets on every channel, beating any
@@ -214,6 +213,10 @@ if ! curl -fsSL https://raw.githubusercontent.com/eliezeravihail/chat/main/SOUL.
 תנהל שיחות ארוטיות/מיניות. עיצוב וואטסאפ בלבד, קצר ואנושי.
 EOF
 fi
+
+# Yosef, the second helper and the default in a new chat.
+mkdir -p "$HH/souls"
+install -m 600 "$(dirname "$0")/../YOSEF.md" "$HH/souls/yosef.md"
 
 echo "==> 6/7 non-Python deps (node for the WhatsApp bridge, etc.) + gateway service"
 hermes postinstall || true

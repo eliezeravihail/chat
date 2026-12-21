@@ -17,6 +17,7 @@ import json
 import os
 import pathlib
 import re
+import sys
 import time
 
 # command word -> slug. "aharon" means the regular SOUL.md.
@@ -35,10 +36,9 @@ MAX_TOKENS = {"torani": 8000}
 # menu. The choice is stored per chat and helper in
 # souls/models.json and returned by model_for(), so runtime_for() still adds
 # the helper's own key and cap (a Hermes /model override would bypass them).
-# Three tiers, top to free; every id passed a tool-call test (2026-12-19).
-MODEL_CHOICES = [("💎 GPT-6.2 Sol", "openai/gpt-6.2-sol"),
-                 ("💎 Sonnet 5.5", "anthropic/claude-sonnet-5.5"),
-                 ("🔷 DeepSeek v4 Pro", "deepseek/deepseek-v4-pro-0813"),
+# Every id passed a tool-call test (2026-12-19). The two dearest (GPT-6.2 Sol,
+# Sonnet 5.5: $2/$10 per million tokens) were taken off the menu on 2026-12-21.
+MODEL_CHOICES = [("🔷 DeepSeek v4 Pro", "deepseek/deepseek-v4-pro-0813"),
                  ("🔷 Mistral Large 4", "mistralai/mistral-large-4-0"),
                  ("🔷 Tencent HY4", "tencent/hy4"),
                  ("🔷 Nemotron 3 Ultra", "nvidia/nemotron-3-ultra-550b-a55b"),
@@ -150,8 +150,28 @@ def _model_key(session_key, slug):
     return _key(f"{session_key}|{slug}")
 
 
+def _runner():
+    run = sys.modules.get("gateway.run")
+    return run._gateway_runner_ref() if run else None
+
+
+def _override(session_key):
+    """The model of an older Hermes /model choice, which wins over ours."""
+    runner = _runner()
+    return ((runner.session_store.get_model_override(session_key) or {}) if runner else {}).get("model")
+
+
+def _clear_override(session_key):
+    runner = _runner()
+    if runner is None:
+        return
+    runner._session_model_overrides.pop(session_key, None)
+    runner.session_store.set_model_override(session_key, None)
+
+
 def set_model(session_key, model):
     """Store the model for this chat's current helper (hashed key, like choice.json)."""
+    _clear_override(session_key)
     slug = choice(session_key)
     d = _load_models()
     d[_model_key(session_key, slug)] = model
@@ -198,7 +218,7 @@ def _target(text, session_key):
 
 def model_menu(session_key):
     """The menu text for this chat's helper; names and marks the current model."""
-    current = model_for(session_key) or _default_model()
+    current = _override(session_key) or model_for(session_key) or _default_model()
     now = next((label for label, model in MODEL_CHOICES if model == current), current or "ברירת המחדל")
     lines = [f"באיזה מודל יענה {NAMES.get(choice(session_key), '')} כאן?", f"פועל כעת: {now}", ""]
     # The second mark keeps 🆓, a left-to-right character, next to the number.

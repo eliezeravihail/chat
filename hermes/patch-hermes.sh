@@ -57,6 +57,8 @@
 #      questions and answers of the chat's study. Every turn gets that state and
 #      the rules of its stage only (torani-skills/*.md, installed to
 #      ~/.hermes/souls/torani-skills/); /new clears it.
+#  13. Model comparison (aharon_compare.py): for ten messages one private chat
+#      gets two unnamed replies and picks the better one. Off unless started.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -906,6 +908,54 @@ patch(
     "Aharon: votes are not batched",
 )
 
+# 13. Two-model comparison in one private chat. Module: hermes/aharon_compare.py.
+shutil.copy(pathlib.Path(sys.argv[2]) / "aharon_compare.py", sp / "gateway" / "aharon_compare.py")
+patch(
+    "gateway/run.py",
+    "        # Aharon: soul switch (/אהרון, /יוסף) - per chat, same history\n",
+    "        # Aharon: comparison answer (1 or 2)\n"
+    "        try:\n"
+    "            from gateway import aharon_compare\n"
+    "            _pick_reply = await aharon_compare.on_message(self, event, self._session_key_for_source(source))\n"
+    "            if _pick_reply is not None:\n"
+    "                return _pick_reply\n"
+    "        except Exception:\n"
+    "            logger.debug('comparison answer failed', exc_info=True)\n"
+    "\n"
+    "        # Aharon: soul switch (/אהרון, /יוסף) - per chat, same history\n",
+    "Aharon: comparison answer (1 or 2)",
+)
+patch(
+    "gateway/run.py",
+    "        # Aharon: soul switch while a reply is running\n"
+    "        if _quick_key in self._running_agents:\n",
+    "        # Aharon: soul switch while a reply is running\n"
+    "        if _quick_key in self._running_agents:\n"
+    "            # Aharon: comparison answer while a reply is running\n"
+    "            try:\n"
+    "                from gateway import aharon_compare\n"
+    "                _pick_reply = await aharon_compare.on_message(self, event, _quick_key, busy=True)\n"
+    "                if _pick_reply is not None:\n"
+    "                    return _pick_reply\n"
+    "            except Exception:\n"
+    "                logger.debug('comparison answer (busy) failed', exc_info=True)\n",
+    "Aharon: comparison answer while a reply is running",
+)
+patch(
+    "gateway/run.py",
+    "                    logger.debug('group helper label failed', exc_info=True)\n",
+    "                    logger.debug('group helper label failed', exc_info=True)\n"
+    "                # Aharon: comparison pair\n"
+    "                try:\n"
+    "                    from gateway import aharon_compare\n"
+    "                    response = await aharon_compare.after_reply(\n"
+    "                        self, source, session_key, agent_result.get('session_id') or session_entry.session_id,\n"
+    "                        agent_result, response)\n"
+    "                except Exception:\n"
+    "                    logger.warning('comparison pair failed', exc_info=True)\n",
+    "Aharon: comparison pair",
+)
+
 sys.path.insert(0, str(sp))
 import os, tempfile
 from gateway import aharon_souls as A
@@ -1246,20 +1296,20 @@ class _Ev:
 def _mc(body, key=_kt, chat="t@g.us"): return _aio.run(A.model_command(_Ev(body, chat), key))
 assert _mc("שלום") is None and _mc("3") is None            # no menu open: ordinary messages
 _menu = _mc("/מודל").split("\n")
-assert _menu[0] == "באיזה מודל יענה תורני כאן?" and _menu[1] == "פועל כעת: 💎 GPT-6.2 Sol"
-assert _menu[3].replace(A.RLM, "") == "1. 💎 GPT-6.2 Sol ✓" and _menu[-1] == "ענה במספר"
+assert _menu[0] == "באיזה מודל יענה תורני כאן?" and _menu[1] == "פועל כעת: openai/gpt-6.2-sol"  # Torani's default, no longer on the menu
+assert _menu[3].replace(A.RLM, "") == "1. 🔷 DeepSeek v4 Pro" and _menu[-1] == "ענה במספר"
 assert len([l for l in _menu if l.startswith(A.RLM)]) == len(A.MODEL_CHOICES)
 assert A.is_model_answer({"chatId": "t@g.us", "body": "2"}) and not A.is_model_answer({"chatId": "x@g.us", "body": "2"})
 assert _mc("99") is None and _mc("0") is None and _mc("2 שאלות") is None and _mc("2", chat="x@g.us") is None
-assert _mc(" 2. ") == "מעכשיו תורני עונה כאן עם 💎 Sonnet 5.5."
-assert A.model_for(_kt) == "anthropic/claude-sonnet-5.5" and A.model_for(_ky) == A.MODELS["yosef"]
+assert _mc(" 2. ") == "מעכשיו תורני עונה כאן עם 🔷 Mistral Large 4."
+assert A.model_for(_kt) == "mistralai/mistral-large-4-0" and A.model_for(_ky) == A.MODELS["yosef"]
 assert _mc("3") is None                                    # answered: the menu is closed
 os.environ["TORANI_API_KEY"] = "sk-or-torani"              # own key and cap still apply
 _m, _r = A.runtime_for(_kt, {"provider": "openrouter"}, A.model_for(_kt))
-assert _m == "anthropic/claude-sonnet-5.5" and _r["api_key"] == "sk-or-torani" and _r["max_tokens"] == A.MAX_TOKENS["torani"]
+assert _m == "mistralai/mistral-large-4-0" and _r["api_key"] == "sk-or-torani" and _r["max_tokens"] == A.MAX_TOKENS["torani"]
 del os.environ["TORANI_API_KEY"]
-assert "יוסף" in _mc("/מודל יוסף", _ka, "g@g.us") and "יוסף" in _mc("11", _ka, "g@g.us")
-assert A.model_for(_ky) == A.MODEL_CHOICES[10][1] and A.model_for(_ka) is None
+assert "יוסף" in _mc("/מודל יוסף", _ka, "g@g.us") and "יוסף" in _mc(str(len(A.MODEL_CHOICES)), _ka, "g@g.us")
+assert A.model_for(_ky) == A.MODEL_CHOICES[-1][1] and A.model_for(_ka) is None
 _mc("/מודל"); A._menus["t@g.us"] = (_kt, 0)                # an old menu: the number is a message
 assert _mc("2") is None
 A._menus.clear()
@@ -1296,4 +1346,5 @@ assert [(v["chatId"], v["senderId"], v["body"][:2]) for v in _votes] == [
 assert _votes[0]["nativeMetadata"]["pollUpdate"]["pollId"] == "P" and _votes[0]["mediaType"] == "poll_update"
 print("    self-test ok")
 PYEOF
+"$PY" -X utf8 "$HERE/test_compare.py"
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"

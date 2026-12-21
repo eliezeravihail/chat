@@ -5,7 +5,7 @@
 כלים, ו-WhatsApp מובנה — **בלי מגבלת הודעות**. העלות היחידה: טוקנים ב-OpenRouter.
 
 ```
-WhatsApp (מספר ייעודי) ⇄ Hermes על VM חינמי ⇄ OpenRouter (DeepSeek-v4.1-flash → HY4-flash → HY3 → חינמי)
+WhatsApp (מספר ייעודי) ⇄ Hermes על VM חינמי ⇄ OpenRouter (DeepSeek-v4.1-flash → Mistral 5 Flash → HY3 → חינמי)
                               ↳ הודעות קוליות → טקסט (Groq Whisper, חינמי)
 ```
 
@@ -45,7 +45,7 @@ OPENROUTER_KEY=sk-or-... GROQ_KEY=gsk_... HERMES_MEMORY_KEY='<הערך מהסו�
 ‏`GROQ_KEY` ו-`HERMES_MEMORY_KEY` אופציונליים אך מומלצים.) הסקריפט עובד גם על ARM.
 
 הסקריפט מגדיר: swap (רק במכונות קטנות), התקנת Hermes, ‏OpenRouter, מודל ראשי
-**deepseek/deepseek-v4.1-flash** עם **נפילה אוטומטית ל-HY4-flash, ל-HY3 ולמודלים חינמיים**, תמלול קולי דרך Groq,
+**deepseek/deepseek-v4.1-flash** עם **נפילה אוטומטית ל-Mistral 5 Flash, ל-HY3 ולמודלים חינמיים** (DeepSeek ו-Mistral מגבים זה את זה), תמלול קולי דרך Groq,
 הצפנת `~/.hermes`, אישיות **פסיכותרפיסט בשם אהרון** בעברית (SOUL.md — גישה
 ממוקדת-אדם ומבוססת-אמונה, עם גבולות ברורים והפניה לעזרה במצוקה), whitelist,
 ושירות gateway (מותקן, לא מופעל עד הסריקה). העוזר השני, יוסף, לא מותקן בסקריפט:
@@ -105,6 +105,10 @@ WhatsApp משלימה את רישום המכשיר בדקות הראשונות; 
   בלי אתחול, גם בשיחה פתוחה.
 - **מודל:** יוסף רץ על `mistralai/mistral-5-flash`, ואהרון על המודל הראשי מ-`config.yaml`.
   נקבע ב-`MODELS` ב-`hermes/aharon_souls.py` (שינוי דורש הרצת `patch-hermes.sh` ואתחול).
+- **השוואת מודלים:** `hermes/aharon_compare.py` שולח בצ'אט פרטי אחד, לעשר הודעות, שתי
+  תשובות ממוספרות בלי שמות המודלים, והאדם בוחר 1 או 2. אם כל הבחירות היו ב-Mistral הצ'אט
+  עובר אליו, אחרת רק נשלח דיווח ספירה. בנושא רגיש נשלחת תשובה אחת, בלי דירוג. הפעלה:
+  `python -m gateway.aharon_compare start <session key> <chat id לדיווח>`.
 - **נתונים:** הבחירה נשמרת ב-`~/.hermes/souls/choice.json` לפי hash של הצ'אט.
   ב-`~/.hermes/logs/souls.log` נרשמות רק ההחלפות (זמן, hash, שם), בלי תוכן. כך
   רואים במי משתמשים.

@@ -144,7 +144,9 @@ agent:
   disabled_toolsets: [session_search, memory, browser, spotify, web]
 fallback_providers:
   - provider: openrouter
-    model: tencent/hy4-flash
+    model: mistralai/mistral-5-flash
+  - provider: openrouter
+    model: deepseek/deepseek-v4.1-flash
   - provider: openrouter
     model: tencent/hy3
   - provider: openrouter

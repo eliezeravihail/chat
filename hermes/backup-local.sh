@@ -37,8 +37,10 @@ src = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
 dst = sqlite3.connect(sys.argv[2]); src.backup(dst); dst.close(); src.close()
 PYS
 [ -d "$HH/memories" ] && cp -r "$HH/memories" "$T/in/"
+WA=()
 for S in "$HH/whatsapp/session" "$HH/platforms/whatsapp/session"; do
-  if [ -d "$S" ]; then mkdir -p "$T/in/whatsapp"; cp -r "$S" "$T/in/whatsapp/session"; break; fi
+  # Tens of thousands of small files: archived in place, not copied first.
+  if [ -d "$S" ]; then WA=(-C "$(dirname "$(dirname "$S")")" whatsapp/session); break; fi
 done
 mkdir -p "$T/in/settings/souls" "$T/in/settings/sessions"
 cp "$HH/config.yaml" "$T/in/settings/" 2>/dev/null || true
@@ -46,10 +48,14 @@ cp "$HH"/souls/*.json "$T/in/settings/souls/" 2>/dev/null || true
 cp "$HH/sessions/sessions.json" "$T/in/settings/sessions/" 2>/dev/null || true
 [ -d "$HH/torani-study" ] && cp -r "$HH/torani-study" "$T/in/settings/"
 date -u +%FT%TZ > "$T/in/BACKUP_TIME"
-tar -C "$T/in" -czf - . | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$KEY" > "$OUT.part"
+# tar exits 1 when the running bot changed a file meanwhile; only 2 is an error.
+{ tar --warning=no-file-changed -C "$T/in" -czf - . "${WA[@]}" || [ $? -eq 1 ]; } | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$KEY" > "$OUT.part"
 
 # Open it again: a backup nobody opened is not a backup.
-openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$KEY" -in "$OUT.part" | tar -C "$T/check" -xzf -
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$KEY" -in "$OUT.part" > "$T/check/all.tar.gz"
+tar -tzf "$T/check/all.tar.gz" > "$T/check/list"          # reads the whole archive
+[ ${#WA[@]} -eq 0 ] || grep -q '^whatsapp/session/creds.json$' "$T/check/list"
+tar -C "$T/check" -xzf "$T/check/all.tar.gz" ./state.db
 "$PY" - "$T/check/state.db" <<'PYS'
 import sqlite3, sys
 ok = sqlite3.connect(sys.argv[1]).execute("PRAGMA quick_check").fetchone()[0]

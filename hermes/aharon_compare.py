@@ -5,11 +5,11 @@ one from the chat's own model and one from the challenger, in random order and
 without model names. The person answers 1 or 2. Every pair says "N of 10", so
 it is clear this is temporary.
 
-- The history keeps only the preferred reply (the chat's own model's, unless
-  the person picked the other), so the conversation goes on from what they liked.
+- The conversation always goes on from the chat's own model's reply. Picks are
+  only counted; nothing changes before the end.
 - A message or reply that hints at danger is never turned into a rating: one
   ordinary reply is sent. If only the challenger noticed the danger, its reply
-  is the one sent.
+  is the one sent and saved.
 - At the end: if every round picked the challenger, the chat moves to it and is
   told so. Otherwise nothing changes. Either way the owner gets the counts.
 
@@ -47,8 +47,7 @@ TIE = {"שתיהן", "שווה", "שוות", "תיקו", "זהות"}
 FILLER = set("תשובה התשובה מספר טובה הטובה יותר ביותר הכי עדיפה העדיפה היא זו לדעתי אני "
              "בוחר בוחרת מעדיף מעדיפה את".split())
 
-_pending = {}    # chat hash -> (session id, own reply, other reply): memory only
-_dirty = set()   # sessions whose cached agent holds a replaced reply
+_dirty = set()   # sessions whose cached agent holds a replaced reply (danger only)
 
 
 # --- state ---------------------------------------------------------------
@@ -139,13 +138,6 @@ async def on_message(runner, event, session_key, busy=False):
     c["picks"][-1] = winner
     c["closed"] = len(c["picks"])
     _save(d)
-    held = _pending.pop(S._key(session_key), None)
-    if winner == OTHER and held:
-        if await asyncio.to_thread(_replace_reply, *held):
-            if busy:
-                _dirty.add(session_key)
-            else:
-                runner._evict_cached_agent(session_key)
     if len(c["picks"]) >= ROUNDS:
         end = await _finish(runner, event.source, session_key)
         return None if more else "נרשם, תודה.\n\n" + end
@@ -236,7 +228,6 @@ async def after_reply(runner, source, session_key, session_id, result, response)
     c["picks"].append(None)
     n = len(c["picks"])
     _save(d)
-    _pending[S._key(session_key)] = (session_id, own, other)
     return pair_text(n, own, other) if c["own_first"][n - 1] else pair_text(n, other, own)
 
 

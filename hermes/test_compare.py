@@ -9,6 +9,8 @@ import tempfile
 home = pathlib.Path(tempfile.mkdtemp())
 os.environ["HERMES_HOME"] = str(home)
 (home / "souls").mkdir()
+if len(sys.argv) > 1:                # the patched copy, before it is installed
+    sys.path.insert(0, sys.argv[1])
 from gateway import aharon_compare as C, aharon_souls as S
 
 K = "agent:main:whatsapp:dm:x"
@@ -97,10 +99,10 @@ for n in range(1, 11):
     assert "DeepSeek" not in out and "Mistral" not in out
     assert out.index("תשובת דיפסיק") < out.index("תשובת מיסטרל") or answer(C.OWN) == "2"
     out = turn(r, answer(C.OTHER))
-    assert out.startswith("נרשם") and last() == "תשובת מיסטרל"      # the history follows the pick
+    assert out.startswith("נרשם") and last() == "תשובת דיפסיק"      # a pick never touches the history
 assert asked[-1][0]["content"] == "SOUL\nModel: " + C.OTHER
 assert asked[-1][1] == {"role": "user", "content": "[22:00] מה שלומך"} and len(asked[-1]) == 2
-assert "הוחלף ל-Mistral" in out and S.model_for(K) == C.OTHER and r.evicted == 10
+assert "הוחלף ל-Mistral" in out and S.model_for(K) == C.OTHER and r.evicted == 0
 assert len(r.sent) == 1 and r.sent[0][0] == "owner" and "Mistral 10, DeepSeek 0" in r.sent[0][1]
 assert turn(r) == "תשובת דיפסיק"                                   # over
 
@@ -111,7 +113,6 @@ r = Runner()
 for n in range(1, 10):
     turn(r)
     turn(r, answer(C.OWN if n == 3 else C.OTHER))
-    assert last() == ("תשובת דיפסיק" if n == 3 else "תשובת מיסטרל")
 turn(r)
 out = turn(r, "משהו אחר")
 assert out.startswith("תשובת דיפסיק") and "נשאר כמו שהיה" in out and not S._load_models()

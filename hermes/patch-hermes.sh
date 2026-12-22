@@ -62,7 +62,7 @@
 #      questions and answers of the chat's study. Every turn gets that state and
 #      the rules of its stage only (torani-skills/*.md, installed to
 #      ~/.hermes/souls/torani-skills/); /new clears it.
-#  13. Model comparison (aharon_compare.py): for ten messages one private chat
+#  13. Model comparison (aharon_compare.py): until ten picks, one private chat
 #      gets two unnamed replies and picks the better one. Off unless started.
 # =====================================================================
 set -euo pipefail

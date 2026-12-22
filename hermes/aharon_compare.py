@@ -2,15 +2,16 @@
 
 While a comparison is open, each ordinary message gets two numbered replies,
 one from the chat's own model and one from the challenger, in random order and
-without model names. The person answers 1 or 2. Every pair says "N of 10", so
-it is clear this is temporary.
+without model names. The person answers 1 or 2. It goes on until 10 pairs were
+rated: a pair left without an answer is not counted. Every pair says "N of 10",
+so it is clear this is temporary.
 
 - The conversation always goes on from the chat's own model's reply. Picks are
   only counted; nothing changes before the end.
 - A message or reply that hints at danger is never turned into a rating: one
   ordinary reply is sent. If only the challenger noticed the danger, its reply
   is the one sent and saved.
-- At the end: if every round picked the challenger, the chat moves to it and is
+- At the end: if every rated pair picked the challenger, the chat moves to it and is
   told so. Otherwise nothing changes. Either way the owner gets the counts.
 
 State: ~/.hermes/souls/compare.json, keyed by a hash of the chat; it holds
@@ -33,7 +34,7 @@ import urllib.request
 from gateway import aharon_souls as S
 
 logger = logging.getLogger(__name__)
-ROUNDS = 10
+ROUNDS = 10          # rated pairs, not sent ones
 OWN, OTHER = "deepseek/deepseek-v4.1-flash", "mistralai/mistral-5-flash"
 LABELS = {OWN: "DeepSeek", OTHER: "Mistral"}
 TIMEOUT = 60
@@ -77,12 +78,21 @@ def _open(session_key):
     return d, (c if c and not c.get("done") else None)
 
 
-def start(session_key, report_to):
-    """Open a comparison. Each model comes first in half the rounds."""
-    own_first = [True, False] * (ROUNDS // 2)
+def _order():
+    """Who comes first in the next ten pairs: each model in half of them."""
+    own_first = [True, False] * 5
     random.shuffle(own_first)
+    return own_first
+
+
+def _rated(c):
+    return sum(p is not None for p in c["picks"])
+
+
+def start(session_key, report_to):
+    """Open a comparison."""
     d = _load()
-    d[S._key(session_key)] = {"own_first": own_first, "picks": [], "closed": 0, "skipped": 0,
+    d[S._key(session_key)] = {"own_first": _order(), "picks": [], "closed": 0, "skipped": 0,
                               "done": False, "report_to": report_to, "t": int(time.time())}
     _save(d)
 
@@ -138,7 +148,7 @@ async def on_message(runner, event, session_key, busy=False):
     c["picks"][-1] = winner
     c["closed"] = len(c["picks"])
     _save(d)
-    if len(c["picks"]) >= ROUNDS:
+    if _rated(c) >= ROUNDS:
         end = await _finish(runner, event.source, session_key)
         return None if more else "נרשם, תודה.\n\n" + end
     return None if more else "נרשם, תודה."
@@ -182,11 +192,11 @@ def _system(runner, session_key, session_id):
     return "\n\n".join(x for x in ((row or [""])[0], extra) if x)
 
 
-def pair_text(n, first, second):
-    intro = ("ניסוי קצר, ולא לתמיד: בעשר ההודעות הבאות אשלח שתי גרסאות, משני מודלים שונים. "
-             "אשמח לדעת בכל פעם איזו מהן טובה יותר.\n\n") if n == 1 else ""
+def pair_text(n, first, second, intro=False):
+    intro = ("ניסוי קצר, ולא לתמיד: עד שיהיו עשר בחירות אשלח לכל הודעה שתי גרסאות, משני מודלים שונים. "
+             "אשמח לדעת בכל פעם איזו מהן טובה יותר.\n\n") if intro else ""
     return (f"{intro}*השוואה {n} מתוך {ROUNDS}*\n\n*תשובה 1*\n{first}\n\n*תשובה 2*\n{second}\n\n"
-            "איזו תשובה טובה יותר? אפשר לענות 1 או 2.")
+            f"איזו תשובה טובה יותר? אפשר לענות 1 או 2. ההשוואה נמשכת עד {ROUNDS} בחירות.")
 
 
 async def after_reply(runner, source, session_key, session_id, result, response):
@@ -194,7 +204,7 @@ async def after_reply(runner, source, session_key, session_id, result, response)
     d, c = _open(session_key)
     if not c or not response:
         return response
-    if len(c["picks"]) >= ROUNDS:                     # the last pair was left unrated
+    if _rated(c) >= ROUNDS:                           # rated in full, but the end was cut short
         return response + "\n\n" + await _finish(runner, source, session_key)
     if (result.get("failed") or result.get("already_sent") or result.get("model") != OWN
             or S.choice(session_key) != "yosef"):
@@ -225,17 +235,20 @@ async def after_reply(runner, source, session_key, session_id, result, response)
     d, c = _open(session_key)
     if not c:
         return response
+    i, n = len(c["picks"]), _rated(c) + 1             # an unrated pair does not use up a number
+    if i >= len(c["own_first"]):
+        c["own_first"] += _order()
     c["picks"].append(None)
-    n = len(c["picks"])
     _save(d)
-    return pair_text(n, own, other) if c["own_first"][n - 1] else pair_text(n, other, own)
+    first, second = (own, other) if c["own_first"][i] else (other, own)
+    return pair_text(n, first, second, intro=i == 0)
 
 
 # --- the end -------------------------------------------------------------------
 async def _finish(runner, source, session_key):
     d, c = _open(session_key)
     picks = c["picks"]
-    won = len(picks) == ROUNDS and all(p == OTHER for p in picks)
+    won = _rated(c) >= ROUNDS and all(p == OTHER for p in picks if p is not None)
     c.update(done=True, moved=won, closed=len(picks))
     _save(d)
     if won:

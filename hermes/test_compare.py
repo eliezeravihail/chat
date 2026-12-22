@@ -106,17 +106,42 @@ assert "הוחלף ל-Mistral" in out and S.model_for(K) == C.OTHER and r.evicte
 assert len(r.sent) == 1 and r.sent[0][0] == "owner" and "Mistral 10, DeepSeek 0" in r.sent[0][1]
 assert turn(r) == "תשובת דיפסיק"                                   # over
 
-# one pick of the own model and an unrated last pair: only a report
+# unrated pairs are not counted: it goes on to ten picks, past the first ten pairs
 S._models_path().unlink()
 C.start(K, "owner")
 r = Runner()
-for n in range(1, 10):
-    turn(r)
-    turn(r, answer(C.OWN if n == 3 else C.OTHER))
+out = turn(r)
+for n in range(1, 11):
+    for _ in range(2):                                             # two pairs passed over each time
+        out = turn(r, "משהו אחר")
+        assert f"השוואה {n} מתוך 10" in out and "לא לתמיד" not in out and not r.sent
+    out = turn(r, answer(C.OWN if n == 3 else C.OTHER))
+    if n < 10:
+        assert out == "נרשם, תודה."
+        turn(r)
+c = C._load()[S._key(K)]
+assert c["done"] and len(c["picks"]) == 30 == len(c["own_first"]) and sum(c["own_first"]) == 15
+assert "נשאר כמו שהיה" in out and not S._load_models()
+assert len(r.sent) == 1 and "Mistral 9, DeepSeek 1, בלי בחירה 20" in r.sent[0][1]
+
+# ten picks of the challenger move the chat even if some pairs were passed over
+C.start(K, "owner")
+r = Runner()
 turn(r)
-out = turn(r, "משהו אחר")
-assert out.startswith("תשובת דיפסיק") and "נשאר כמו שהיה" in out and not S._load_models()
-assert "Mistral 8, DeepSeek 1, בלי בחירה 1" in r.sent[0][1]
+for n in range(10):
+    turn(r, "משהו אחר")
+    out = turn(r, answer(C.OTHER))
+assert "הוחלף ל-Mistral" in out and S.model_for(K) == C.OTHER
+S._models_path().unlink()
+
+# a comparison opened by the previous version goes on from where it stood
+C.start(K, "owner")
+d = C._load()
+d[S._key(K)].update(picks=[None, None, C.OWN, C.OWN, None, None, None, None], closed=7)
+C._save(d)
+r = Runner()
+assert turn(r, answer(C.OTHER)) == "נרשם, תודה."
+assert "השוואה 4 מתוך 10" in turn(r)
 
 # danger: one reply, no rating; the reply that noticed it wins
 C.start(K, "owner")
@@ -142,5 +167,5 @@ C._ask = broken
 assert turn(r) == "תשובת דיפסיק" and C._load()[S._key(K)]["picks"] == []
 C._ask = fake_ask
 turn(r)
-assert turn(r, "סתם הודעה").count("השוואה 2 מתוך 10") == 1          # an unrated pair is closed
+assert turn(r, "סתם הודעה").count("השוואה 1 מתוך 10") == 1          # an unrated pair is closed, not counted
 print("    comparison self-test ok")

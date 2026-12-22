@@ -37,8 +37,13 @@ running bot's config.
 import sys
 
 # Toolsets that must never be active on a shared, multi-user bot. The first two
-# are the privacy-critical ones; the rest are heavy/irrelevant and kept off too.
-DISABLE = ["session_search", "memory", "browser", "spotify", "web"]
+# are the privacy-critical ones; browser/spotify/web are heavy/irrelevant and kept
+# off too; the last four act on the host itself, which a chat bot never needs.
+# Keep in sync with disabled_toolsets in setup-hermes-vm.sh.
+DISABLE = [
+    "session_search", "memory", "browser", "spotify", "web",
+    "terminal", "file", "code_execution", "computer_use",
+]
 
 # The bot's name — added to WhatsApp mention patterns so it responds in a group
 # when addressed by name, not only when @mentioned.

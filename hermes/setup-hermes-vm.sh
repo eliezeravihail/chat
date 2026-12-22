@@ -146,7 +146,8 @@ agent:
   # allowlist. session_search + memory are the privacy-critical ones (they read
   # across all users' sessions). Conversation continuity is NOT affected: the
   # ongoing transcript is part of the session, not the 'memory' toolset.
-  disabled_toolsets: [session_search, memory, browser, spotify, web]
+  # Keep in sync with DISABLE in ensure-private-config.py.
+  disabled_toolsets: [session_search, memory, browser, spotify, web, terminal, file, code_execution, computer_use]
 # The stored user profile is one file for everybody: off on a shared bot.
 memory:
   memory_enabled: false

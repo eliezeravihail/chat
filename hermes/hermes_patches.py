@@ -2,11 +2,11 @@
 
 Each patch() is an exact replacement: the anchor must appear in the file, or
 the build stops. install_patches.py runs this on a COPY of the package, tests
-the copy (selftest.py, test_compare.py) and only then installs it. What each
+the copy (selftest.py, test_*.py) and only then installs it. What each
 change is for: the numbered list in patch-hermes.sh, and the comment above each.
 """
 MODULES = ["aharon_guard.py", "aharon_souls.py", "aharon_docs.py", "aharon_groups.py",
-           "aharon_compare.py"]     # copied into gateway/
+           "aharon_compare.py", "aharon_hebrew.py"]     # copied into gateway/
 PLUGINS = ["sefaria"]               # copied into plugins/ (Torani's tools)
 
 
@@ -493,6 +493,14 @@ def apply(patch):
         "gateway/run.py",
         "                response = _sanitize_gateway_final_response(source.platform, response)\n",
         "                response = _sanitize_gateway_final_response(source.platform, response)\n"
+        "                # Aharon: no foreign reply to someone who writes Hebrew (aharon_hebrew.py)\n"
+        "                try:\n"
+        "                    from gateway import aharon_hebrew\n"
+        "                    response = await aharon_hebrew.after_reply(\n"
+        "                        self, session_key, agent_result.get('session_id') or session_entry.session_id,\n"
+        "                        agent_result, response)\n"
+        "                except Exception:\n"
+        "                    logger.warning('reply language check failed', exc_info=True)\n"
         "                # Aharon: group helper label\n"
         "                try:\n"
         "                    from gateway import aharon_groups\n"

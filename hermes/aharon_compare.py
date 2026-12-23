@@ -48,7 +48,7 @@ TIE = {"שתיהן", "שווה", "שוות", "תיקו", "זהות"}
 FILLER = set("תשובה התשובה מספר טובה הטובה יותר ביותר הכי עדיפה העדיפה היא זו לדעתי אני "
              "בוחר בוחרת מעדיף מעדיפה את".split())
 
-_dirty = set()   # sessions whose cached agent holds a replaced reply (danger only)
+_dirty = set()   # sessions whose cached agent holds a replaced reply (danger, or aharon_hebrew.py)
 
 
 # --- state ---------------------------------------------------------------
@@ -155,8 +155,8 @@ async def on_message(runner, event, session_key, busy=False):
 
 
 # --- two replies -------------------------------------------------------------
-def _request(system, messages):
-    """The same conversation for the challenger, ending at the person's message."""
+def _request(system, messages, swap=True):
+    """The same conversation for the challenger (swap), ending at the person's message."""
     out = []
     for m in messages:
         role, text = m.get("role"), m.get("api_content") or m.get("content")
@@ -168,15 +168,15 @@ def _request(system, messages):
             out.append({"role": role, "content": text})
     while out and out[-1]["role"] == "assistant":
         out.pop()
-    return [{"role": "system", "content": system.replace(OWN, OTHER)}] + out
+    return [{"role": "system", "content": system.replace(OWN, OTHER) if swap else system}] + out
 
 
-def _ask(messages):
-    body = {"model": OTHER, "messages": messages, "max_tokens": 8000}
+def _ask(messages, model=OTHER, timeout=TIMEOUT):
+    body = {"model": model, "messages": messages, "max_tokens": 8000}
     req = urllib.request.Request(
         "https://openrouter.ai/api/v1/chat/completions", json.dumps(body).encode(),
         {"Authorization": f"Bearer {S._env_key('OPENROUTER_API_KEY')}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return (json.load(r)["choices"][0]["message"].get("content") or "").strip()
 
 
@@ -220,7 +220,8 @@ async def after_reply(runner, source, session_key, session_id, result, response)
     except Exception as e:
         logger.warning("comparison: challenger failed (%s)", type(e).__name__)
         return response
-    if not other:
+    from gateway import aharon_hebrew
+    if not other or aharon_hebrew.foreign(other):
         return response
     recent = " ".join(m["content"] for m in request[1:][-4:])
     if DANGER.search(" ".join((recent, own, other))):

@@ -115,7 +115,7 @@ def main():
         print(f"    built aside: {len(originals)} files patched, {len(ours)} of ours added")
 
         env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
-        for test in ("selftest.py", "test_compare.py", "test_delete.py"):
+        for test in ("selftest.py", "test_compare.py", "test_hebrew.py", "test_delete.py"):
             if subprocess.run([sys.executable, "-X", "utf8", str(HERE / test), str(stage)], env=env).returncode:
                 sys.exit(f"    {test} failed. Nothing was installed.")
         node = shutil.which("node") or shutil.which("node", path=os.path.expanduser("~/.hermes/node/bin"))

@@ -64,6 +64,9 @@
 #      ~/.hermes/souls/torani-skills/); /new clears it.
 #  13. Model comparison (aharon_compare.py): until ten picks, one private chat
 #      gets two unnamed replies and picks the better one. Off unless started.
+#  14. Hebrew replies (aharon_hebrew.py): when Aharon or Yosef answers someone
+#      who writes Hebrew in another language, the reply is not sent; the same
+#      model is asked again, and the Hebrew reply is sent and saved instead.
 # =====================================================================
 set -euo pipefail
 VENV="${VENV:-$HOME/hermes-env}"
@@ -116,6 +119,6 @@ SKILLS_SRC="$HERE/../torani-skills"
 install -d -m 700 "$HOME/.hermes/souls/torani-skills"
 install -m 600 "$SKILLS_SRC"/*.md "$HOME/.hermes/souls/torani-skills/"
 
-echo "==> patches 3-13: built and tested on a copy, then installed"
+echo "==> patches 3-14: built and tested on a copy, then installed"
 "$PY" -X utf8 "$HERE/install_patches.py" "$SP"
 echo "✅ patches applied — restart: systemctl --user restart hermes-gateway"
